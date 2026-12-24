@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { best, newGame, act, canEat, canSend, canDiscard, eat, lay, discard, points } from './game.js'
 import { decide, grade, rate, view, isolated } from './ai.js'
 import { line, reactions } from './talk.js'
+import { SOUNDS, cardWords, soundsFor } from './sound.js'
 
 // '7r' -> lá bài; chất: b bích, c chuồn, r rô, h cơ
 const C = str => str.split(' ').filter(Boolean).map(x => {
@@ -133,12 +134,13 @@ test('chấm nước: phá phỏm có sẵn là nước dở', () => {
   assert.equal(grade(r, r.arms[r.pick].action).mark, 'good')
 })
 
-test('lời thoại: sự kiện nào cũng có câu, không nói hộ người chơi', () => {
+test('lời thoại, âm thanh: sự kiện nào cũng có, không nói hộ người chơi', () => {
   for (let g = 0; g < 400; g++) {
     const s = newGame(g % 4)
     while (s.phase !== 'end') {
       const t = s.turn, last = s.last, a = decide(view(s, t), 1)
       act(s, a)
+      for (const name of soundsFor(s, a, t)) assert.ok(SOUNDS[name], name)
       for (const [seat, event] of reactions(s, a, t, last, () => 0)) {
         assert.ok(seat >= 1 && seat <= 3)
         const first = line(event, seat)
@@ -147,6 +149,10 @@ test('lời thoại: sự kiện nào cũng có câu, không nói hộ người 
       }
     }
   }
+})
+
+test('đọc lá bài', () => {
+  assert.deepEqual(C('Ab 7h 10c Jr Qb Kh').map(cardWords), ['át bích', 'bảy cơ', 'mười chuồn', 'bồi rô', 'đầm bích', 'ca cơ'])
 })
 
 test('chơi trọn ván ở mọi mức: đủ 52 lá, tổng điểm bằng 0, mỗi người 4 lá rác', () => {

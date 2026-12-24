@@ -1,6 +1,7 @@
 import { newGame, act, best, canEat, canSend, canDiscard, hasLaid, points, rank, suit } from './game.js'
 import { answer, grade, view, isolated, LEVELS } from './ai.js'
 import { line, reactions } from './talk.js'
+import { canRead, playSound, readCard, soundsFor, stopReading, unlock, unlockSpeech } from './sound.js'
 
 const $ = id => document.getElementById(id)
 const NAMES = ['Bạn', 'Cô Hoa', 'Bác Tư', 'Anh Dũng']
@@ -15,7 +16,7 @@ const signed = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0'
 
 // levels: trình độ của ba người chơi máy (ghế 1..3). totals: điểm cộng dồn, riêng cho từng bộ trình độ
 // mode: 'play' | 'practice'. parked: ván và trình độ máy của chế độ kia, để hai chế độ không xoá ván của nhau
-let app = { mode: 'play', levels: [1, 1, 1], totals: {}, s: null, bySuit: false, msg: '', theme: 'chieu', talk: true, parked: { s: null, levels: [0, 0, 0], msg: '' } }
+let app = { mode: 'play', levels: [1, 1, 1], totals: {}, s: null, bySuit: false, msg: '', theme: 'chieu', talk: true, sound: true, read: true, parked: { s: null, levels: [0, 0, 0], msg: '' } }
 try {
   const old = JSON.parse(localStorage.getItem('tala'))
   if (old && 'level' in old) { // bản trước: cả ba máy chung một mức
@@ -86,6 +87,8 @@ function play(a) {
   const t = s.turn, last = s.last
   act(s, a)
   if (s.phase === 'end') speech = {}
+  if (app.sound) soundsFor(s, a, t).forEach(playSound)
+  if (app.read && a.type === 'discard') readCard(a.card)
   for (const [seat, event] of reactions(s, a, t, last)) say(seat, event)
   if (s.result?.type === 'u') app.msg = `${NAMES[s.result.winner]} ù`
   if (me) {
@@ -197,6 +200,7 @@ function deal(dealer) {
   tip = ''
   moves++
   app.s = newGame(dealer)
+  if (app.sound) playSound('deal')
   app.msg = `${NAMES[dealer]} đi trước`
   selected = fresh = null
   save()
@@ -325,6 +329,7 @@ const atHome = () => document.body.classList.contains('home')
 function showHome() {
   speech = {}
   clearTimeout(slowTimer)
+  stopReading()
   round++ // dừng máy đang đánh; bấm chơi tiếp thì chạy lại
   moves++
   document.body.classList.add('home')
@@ -336,6 +341,8 @@ function showHome() {
 function paint() {
   document.documentElement.dataset.theme = app.theme
   $('talk').checked = app.talk
+  $('sound').checked = app.sound
+  $('read').checked = app.read
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--edge').trim()
   for (const box of document.querySelectorAll('.themes')) for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.theme === app.theme)
 }
@@ -360,9 +367,9 @@ function showMenu() {
     `<label><input type="radio" name="p${i + 1}" value="${l}" ${l === level ? 'checked' : ''}><span aria-hidden="true">${ICONS[l]}</span>${name}</label>`).join('')}</fieldset>`).join('')
   $('mode-name').textContent = practice() ? 'Luyện tập' : 'Chơi với máy'
   $('mode-help').textContent = practice() ? 'Chấm từng nước bạn đi. Có Gợi ý và Đi lại, không cộng điểm.' : ''
-  $('go-home').hidden = atHome()
   $('start').textContent = live ? 'Bỏ ván này, chơi mới' : 'Chia bài'
   $('resume').hidden = !live
+  $('no-voice').hidden = canRead()
   $('start').classList.toggle('main', !live)
   $('menu').returnValue = ''
   if (!$('menu').open) $('menu').showModal()
@@ -370,6 +377,8 @@ function showMenu() {
 
 // ---- Sự kiện ----
 document.addEventListener('click', e => {
+  if (app.sound) unlock()
+  if (app.read) unlockSpeech()
   const t = e.target.closest('[data-do], [data-pick], [data-mode], button[data-theme]')
   if (!t || t.disabled) return
   if (t.dataset.theme) { app.theme = t.dataset.theme; save(); return paint() }
@@ -386,6 +395,20 @@ document.addEventListener('click', e => {
   if (type === 'hint') return suggest()
   if (type === 'sort') { app.bySuit = !app.bySuit; save(); return render() }
   human(type === 'send' || type === 'discard' ? { type, card: selected } : { type })
+})
+
+$('sound').addEventListener('change', async e => {
+  app.sound = e.target.checked
+  save()
+  await unlock()
+  if (app.sound) playSound('eat') // nghe thử
+})
+
+$('read').addEventListener('change', e => {
+  app.read = e.target.checked
+  save()
+  if (app.read) readCard(27) // đọc thử: bảy cơ
+  else stopReading()
 })
 
 $('talk').addEventListener('change', e => {
