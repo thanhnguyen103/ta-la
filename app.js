@@ -7,7 +7,7 @@ import { playSound, soundsFor, unlock } from './sound.js'
 const $ = id => document.getElementById(id)
 const NAMES = ['Bạn', 'Cô Hoa', 'Bác Tư', 'Anh Dũng']
 const ICONS = ['🐣', '🐔', '🦊', '👑'] // theo thứ tự LEVELS
-const THEMES = { chieu: 'Chiếu cói', casino: 'Casino', viahe: 'Vỉa hè', tet: 'Ngày Tết' }
+const THEMES = { chieu: 'Chiếu cói', casino: 'Casino', viahe: 'Vỉa hè', tet: 'Ngày Tết', sakura: 'Anh đào' }
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 const SUITS = ['♠', '♣', '♦', '♥']
 const SPOKEN = ['bích', 'chuồn', 'rô', 'cơ']
@@ -110,6 +110,32 @@ function play(a) {
   if (s.phase === 'end' && !practice()) s.money.forEach((m, i) => { totals()[i] += m })
   save()
   render()
+  if (a.type === 'discard' && app.theme === 'sakura') setTimeout(blossom, 250, a.card) // lúc lá bài vừa chạm bàn
+}
+
+const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// Mặt bàn anh đào: lá bài đập xuống làm cánh hoa bung ra
+function blossom(card) {
+  const el = document.querySelector(`#game [data-c="${card}"]`)
+  if (!el || calmMotion()) return
+  const r = el.getBoundingClientRect(), box = document.createElement('div')
+  box.className = 'burst'
+  box.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px`
+  box.innerHTML = '<b></b>' + '<i></i>'.repeat(12)
+  document.body.append(box)
+  el.animate([{ scale: 1.25 }, { scale: 0.94 }, { scale: 1 }], { duration: 220, easing: 'ease-out' })
+  box.firstChild.animate([{ scale: 0.2, opacity: 0.9 }, { scale: 1, opacity: 0 }], { duration: 420, easing: 'ease-out', fill: 'forwards' })
+  box.querySelectorAll('i').forEach((petal, i) => {
+    const angle = (i + Math.random()) / 12 * 2 * Math.PI, far = 45 + Math.random() * 45
+    const x = Math.cos(angle) * far, y = Math.sin(angle) * far, turn = Math.random() * 540 - 270
+    petal.animate([
+      { transform: 'scale(.3)', opacity: 1 },
+      { transform: `translate(${x}px, ${y}px) rotate(${turn}deg)`, opacity: 1, offset: 0.45, easing: 'ease-in' },
+      { transform: `translate(${x * 1.25}px, ${y + 55}px) rotate(${turn * 1.6}deg)`, opacity: 0 },
+    ], { duration: 950, easing: 'cubic-bezier(.1,.8,.3,1)', fill: 'forwards' })
+  })
+  setTimeout(() => box.remove(), 1000)
 }
 
 function feel(seat, event) {
@@ -125,11 +151,12 @@ function feel(seat, event) {
 }
 
 // Cảnh lướt qua màn hình khi ù hoặc ăn chốt; ván chờ cảnh xong, chạm để bỏ qua
-function cutIn(title, seats, name) {
-  if (!app.scenes || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+function cutIn(title, seats, name, mood) {
+  if (!app.scenes || calmMotion()) return
   const box = $('cutin')
-  box.innerHTML = `<div class="lines"></div><div class="band" style="--tint:${tint(seats[0])}">${seats.map(i => face(i, moodOf(i))).join('')}</div>
+  box.innerHTML = `<div class="lines"></div><div class="band" style="--tint:${tint(seats[0])}">${seats.map(i => face(i, mood ?? moodOf(i))).join('')}</div>
     <p><small>${name}</small>${title}</p>`
+  ;(document.querySelector('dialog[open]') ?? document.body).append(box) // bảng đang mở che mọi thứ nằm ngoài nó
   box.hidden = false
   if (app.sound) playSound('whoosh')
   scene = new Promise(done => {
@@ -340,7 +367,7 @@ function render() {
 
 // Lá bài trượt từ chỗ cũ sang chỗ mới; lá mới xuất hiện thì đi từ nọc hoặc từ người đánh ra nó
 function slide(rects) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (calmMotion()) return
   for (const el of document.querySelectorAll('body > :not(dialog, #home) [data-c]')) {
     const from = rects.get(el.dataset.c) ??
       (el.dataset.pick ? document.querySelector('.stock') : el.closest('.seat').querySelector('.who')).getBoundingClientRect()
@@ -393,6 +420,12 @@ function paint() {
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--edge').trim()
   for (const box of document.querySelectorAll('.themes')) for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.theme === app.theme)
 }
+// Cánh hoa rơi, chỉ hiện ở mặt bàn anh đào; độ trễ âm để vừa mở đã có hoa khắp màn hình
+$('petals').innerHTML = Array.from({ length: 14 }, () => {
+  const n = (from, to) => from + Math.random() * (to - from), time = n(9, 17)
+  return `<i style="left:${n(-5, 95)}%;--size:${n(9, 17)}px;--sway:${n(-70, 90)}px;animation-duration:${time}s;animation-delay:${-n(0, time)}s"></i>`
+}).join('')
+
 for (const box of document.querySelectorAll('.themes')) {
   box.innerHTML = Object.entries(THEMES).map(([id, name]) => `<button type="button" data-theme="${id}"><span>${name}</span></button>`).join('')
 }
@@ -452,6 +485,7 @@ $('sound').addEventListener('change', async e => {
 $('scenes').addEventListener('change', e => {
   app.scenes = e.target.checked
   save()
+  if (app.scenes) cutIn('Ù!!!', [1 + Math.floor(Math.random() * 3)], 'Xem thử', 'star')
 })
 
 $('talk').addEventListener('change', e => {

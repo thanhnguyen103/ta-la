@@ -36,6 +36,15 @@
     radial-gradient(circle, #ffd7691f 0 3px, transparent 4px) 22px 22px / 44px 44px,
     #a51c17;
 }
+[data-theme=sakura] {
+  --accent: #b0315f; --on-accent: #fff; --edge: #7d2450; --head: #a32c5e; --title: #a8295c;
+  --on-table: #4a1a33; --plate: #ffffff8c; --focus: #1559c0;
+  /* lụa hồng in hoa anh đào */
+  --table:
+    linear-gradient(90deg, #b0315f 4px, #fff 4px 6px, transparent 6px calc(100% - 6px), #fff calc(100% - 6px) calc(100% - 4px), #b0315f calc(100% - 4px)),
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><g fill='%23fff' fill-opacity='.55'><ellipse cx='30' cy='19' rx='7.5' ry='11' transform='rotate(0 30 30)'/><ellipse cx='30' cy='19' rx='7.5' ry='11' transform='rotate(72 30 30)'/><ellipse cx='30' cy='19' rx='7.5' ry='11' transform='rotate(144 30 30)'/><ellipse cx='30' cy='19' rx='7.5' ry='11' transform='rotate(216 30 30)'/><ellipse cx='30' cy='19' rx='7.5' ry='11' transform='rotate(288 30 30)'/><ellipse cx='88' cy='82' rx='4.5' ry='7' transform='rotate(36 88 89)'/><ellipse cx='88' cy='82' rx='4.5' ry='7' transform='rotate(108 88 89)'/><ellipse cx='88' cy='82' rx='4.5' ry='7' transform='rotate(180 88 89)'/><ellipse cx='88' cy='82' rx='4.5' ry='7' transform='rotate(252 88 89)'/><ellipse cx='88' cy='82' rx='4.5' ry='7' transform='rotate(324 88 89)'/></g><g fill='%23e27a9f' fill-opacity='.6'><circle cx='30' cy='30' r='3.4'/><circle cx='88' cy='89' r='2.2'/></g></svg>"),
+    linear-gradient(#ffe6ee, #f5b5cd);
+}
 :root {
   --ink: #35190f; --green: #1d5138; --card: #fffbf2; --cream: #fff3d6;
   --w: 30px; /* bề ngang lá bài nhỏ */
@@ -54,7 +63,7 @@ body {
 button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
-body.home > :not(#home, dialog), body:not(.home) > #home { display: none !important; }
+body.home > :not(#home, #petals, dialog), body:not(.home) > #home { display: none !important; }
 #home { flex: 1; overflow: auto; display: flex; flex-direction: column; justify-content: safe center; gap: 14px; padding: 20px 28px; }
 #home h1 { font-size: clamp(64px, 24vw, 120px); letter-spacing: -.03em; }
 #home p { font-size: 18px; max-width: 26ch; }
@@ -62,6 +71,7 @@ body.home > :not(#home, dialog), body:not(.home) > #home { display: none !import
 .fan .card { transform-origin: 50% 160%; rotate: calc((var(--i) - 2) * 9deg); }
 .fan .card + .card { margin-left: -38px; }
 .fan .card:nth-child(1) { --i: 0; } .fan .card:nth-child(2) { --i: 1; } .fan .card:nth-child(3) { --i: 2; } .fan .card:nth-child(4) { --i: 3; } .fan .card:nth-child(5) { --i: 4; }
+#home > * { flex-shrink: 0; }
 #home > button { min-height: 72px; padding: 12px 18px; border-radius: 12px; text-align: left; color: var(--ink); background: var(--cream); box-shadow: inset 0 0 0 2px var(--ink); }
 #home .main { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 #home > button b { display: block; font-size: 21px; }
@@ -209,15 +219,27 @@ ul { padding-left: 18px; display: grid; gap: 7px; }
 }
 #mode-help:empty { display: none; }
 
-.themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.themes button { min-height: 58px; padding: 0 2px 5px; display: grid; align-items: end; justify-items: center; border-radius: 10px; font-size: 12px; font-weight: 700; background: var(--table); box-shadow: 0 0 0 1px #0006; }
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.themes button { min-height: 46px; padding: 0 2px 5px; display: grid; align-items: end; justify-items: center; border-radius: 10px; font-size: 12px; font-weight: 700; background: var(--table); box-shadow: 0 0 0 1px #0006; }
 .themes button span { padding: 1px 6px; border-radius: 6px; background: var(--card); color: var(--ink); white-space: nowrap; }
 .themes button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--card), 0 0 0 5px var(--ink); }
-@media (max-height: 460px) and (orientation: landscape) { #home .themes { grid-column: 1 / -1; } .themes button { min-height: 40px; } }
+@media (max-height: 460px) and (orientation: landscape) { #home .themes { grid-column: 1 / -1; grid-template-columns: repeat(5, 1fr); } .themes button { min-height: 40px; } }
 /* hiện trên đầu bảng, nhưng đứng sau trong HTML để phím Enter không bấm nhầm vào nó */
 #menu #go-home { order: -1; justify-self: start; width: auto; min-height: 44px; padding: 0 16px 0 12px; font-size: 16px; }
 
 @media (max-width: 350px) { .who { gap: 9px; padding-right: 6px; } .who .face { width: 38px; height: 38px; } }
+
+/* mặt bàn anh đào: cánh hoa nằm dưới bài, chỉ dùng transform để máy yếu vẫn mượt */
+body { position: relative; isolation: isolate; }
+#petals { display: none; position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+[data-theme=sakura] #petals { display: block; }
+#petals i, .burst i { position: absolute; width: var(--size, 13px); height: calc(var(--size, 13px) * .8); border-radius: 90% 12% 90% 40%; background: linear-gradient(135deg, #fff, #f07fa8); }
+#petals i { top: -24px; animation: petal-fall linear infinite; }
+@keyframes petal-fall { to { transform: translate(var(--sway), 105dvh) rotate(620deg); } }
+.burst { position: fixed; z-index: 15; pointer-events: none; }
+.burst i { --size: 16px; margin: -7px; background: linear-gradient(135deg, #ffd3e2, #dd3f7d); }
+.burst b { position: absolute; inset: -58px; border-radius: 50%; border: 5px solid #fff; background: radial-gradient(#ffffffd0, #ff9dc000 65%); }
+@media (prefers-reduced-motion: reduce) { [data-theme=sakura] #petals { display: none; } }
 
 /* cảnh tung chiêu */
 #cutin { position: fixed; inset: 0; z-index: 20; overflow: hidden; background: #1a0c08b0; animation: cut-fade 1.3s both; }
