@@ -1,0 +1,412 @@
+import { newGame, act, best, canEat, canSend, canDiscard, hasLaid, points, rank, suit } from './game.js'
+import { answer, grade, view, isolated, LEVELS } from './ai.js'
+import { line, reactions } from './talk.js'
+
+const $ = id => document.getElementById(id)
+const NAMES = ['Bạn', 'Cô Hoa', 'Bác Tư', 'Anh Dũng']
+const ICONS = ['🐣', '🐔', '🦊', '👑'] // theo thứ tự LEVELS
+const THEMES = { chieu: 'Chiếu cói', casino: 'Casino', viahe: 'Vỉa hè', tet: 'Ngày Tết' }
+const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
+const SUITS = ['♠', '♣', '♦', '♥']
+const SPOKEN = ['bích', 'chuồn', 'rô', 'cơ']
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const label = c => RANKS[rank(c) - 1] + SUITS[suit(c)] + '\uFE0E'
+const signed = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0'
+
+// levels: trình độ của ba người chơi máy (ghế 1..3). totals: điểm cộng dồn, riêng cho từng bộ trình độ
+// mode: 'play' | 'practice'. parked: ván và trình độ máy của chế độ kia, để hai chế độ không xoá ván của nhau
+let app = { mode: 'play', levels: [1, 1, 1], totals: {}, s: null, bySuit: false, msg: '', theme: 'chieu', parked: { s: null, levels: [0, 0, 0], msg: '' } }
+try {
+  const old = JSON.parse(localStorage.getItem('tala'))
+  if (old && 'level' in old) { // bản trước: cả ba máy chung một mức
+    old.levels = Array(3).fill(old.level)
+    old.totals = Object.fromEntries(old.totals.map((t, l) => [[l, l, l].join(), t]))
+    delete old.level
+  }
+  app = { ...app, ...old }
+} catch { /* dữ liệu lưu bị hỏng hoặc bị chặn: chơi từ đầu */ }
+let selected = null, fresh = null
+let undo = [], tip = '', verdict = '' // chỉ dùng khi luyện tập
+let grading = null // lượt chấm mới nhất
+let rated = { at: -1 } // kết quả tính cho thế bài hiện tại, Gợi ý và chấm điểm dùng chung
+let moves = 0 // tăng mỗi khi thế bài đổi, để bỏ gợi ý đã cũ
+let speech = {}, slowTimer // speech[ghế]: câu đang hiện trong bong bóng
+let round = 0 // tăng khi bỏ ván, để vòng lặp của ván cũ tự dừng
+
+const totals = () => app.totals[app.levels.join()] ??= [0, 0, 0, 0]
+const practice = () => app.mode === 'practice'
+const badge = i => i ? `<span class="lv" role="img" aria-label="trình độ ${LEVELS[app.levels[i - 1]]}" title="${LEVELS[app.levels[i - 1]]}">${ICONS[app.levels[i - 1]]}</span>` : ''
+
+function save() {
+  try { localStorage.setItem('tala', JSON.stringify(app)) } catch { /* bộ nhớ bị chặn: vẫn chơi được */ }
+}
+
+// ---- Máy chơi ----
+let worker = null, pending = new Map(), asks = 0
+try {
+  worker = new Worker('ai.js', { type: 'module' })
+  worker.onmessage = ({ data }) => { pending.get(data.id)?.resolve(data.reply); pending.delete(data.id) }
+  worker.onerror = () => { // không có module worker: tính ngay trên trang
+    worker = null
+    for (const p of pending.values()) p.resolve(answer(p))
+    pending.clear()
+  }
+} catch { worker = null }
+
+function ask(level) {
+  const job = { view: view(app.s, app.s.turn), level }
+  if (!worker) return Promise.resolve(answer(job))
+  return new Promise(resolve => {
+    pending.set(++asks, { ...job, resolve })
+    worker.postMessage({ ...job, id: asks })
+  })
+}
+
+function rating() {
+  if (rated.at !== moves) rated = { at: moves, reply: ask(null) }
+  return rated.reply
+}
+
+// ---- Diễn biến ván ----
+function describe(s, a) {
+  const who = NAMES[s.turn]
+  if (a.type === 'eat') return `${who} ăn ${label(s.last.card)} của ${NAMES[s.last.from].replace('Bạn', 'bạn')}`
+  if (a.type === 'draw') return `${who} bốc bài`
+  if (a.type === 'lay') return best(s.hands[s.turn], s.eaten[s.turn]).melds.length || s.table[s.turn].length ? `${who} hạ bài` : `${who} móm`
+  if (a.type === 'send') return `${who} gửi ${label(a.card)}`
+  return `${who} đánh ${label(a.card)}`
+}
+
+function play(a) {
+  const { s } = app, me = s.turn === 0
+  app.msg = describe(s, a)
+  const had = new Set(s.hands[0])
+  tip = ''
+  moves++
+  const t = s.turn, last = s.last
+  act(s, a)
+  if (s.phase === 'end') speech = {}
+  for (const [seat, event] of reactions(s, a, t, last)) say(seat, event)
+  if (s.result?.type === 'u') app.msg = `${NAMES[s.result.winner]} ù`
+  if (me) {
+    selected = null
+    fresh = a.type === 'draw' || a.type === 'eat' ? s.hands[0].find(c => !had.has(c)) ?? null : null
+  }
+  if (s.phase === 'end' && !practice()) s.money.forEach((m, i) => { totals()[i] += m })
+  save()
+  render()
+}
+
+function say(seat, event) {
+  const text = speech[seat] = line(event, seat)
+  setTimeout(() => {
+    // hết ván thì giữ câu cuối để hiện trong bảng kết quả
+    if (speech[seat] !== text || app.s.phase === 'end') return
+    delete speech[seat]
+    document.querySelector(`.p${seat} .say`)?.remove()
+  }, 3200)
+}
+
+async function run() {
+  const id = ++round
+  const { s } = app
+  render()
+  while (s.phase !== 'end' && s.turn !== 0) {
+    const [a] = await Promise.all([ask(app.levels[s.turn - 1]), wait(s.phase === 'draw' ? 550 : 750)])
+    if (id !== round) return
+    play(a)
+  }
+  if (s.phase === 'end') {
+    await Promise.all([wait(900), grading])
+    if (id === round) showEnd()
+  }
+}
+
+function human(a) {
+  clearVerdict()
+  if (practice()) {
+    undo.push({ s: structuredClone(app.s), msg: app.msg })
+    if (a.type !== 'lay' && a.type !== 'send') grading = judge(a, app.s.last)
+  }
+  play(a)
+  if (app.s.turn !== 0 || app.s.phase === 'end') run()
+}
+
+function clearVerdict() {
+  verdict = ''
+  grading = null
+}
+
+async function judge(a, last) {
+  const reply = rating()
+  await null // để `grading` được gán trước khi so
+  const mine = grading
+  const g = grade(await reply, a)
+  if (mine !== grading || !g) return
+  const name = x => x.type === 'eat' ? `ăn ${label(last.card)}` : x.type === 'draw' ? 'bốc' : `đánh ${label(x.card)}`
+  const cap = x => x[0].toUpperCase() + x.slice(1), you = cap(name(a))
+  const more = () => g.gap.toFixed(1).replace('.', ',')
+  verdict = {
+    good: () => `✅ ${you}: chuẩn.`,
+    ok: () => `🟡 ${you}: tạm được. ${cap(name(g.best))} lợi hơn khoảng ${more()} điểm.`,
+    bad: () => `❌ ${you}: nước dở. Nên ${name(g.best)}, lợi hơn khoảng ${more()} điểm.`,
+    send: () => `❌ ${you}: quên gửi. Nên gửi ${label(g.best.card)} trước.`,
+  }[g.mark]()
+  $('grade').textContent = verdict
+}
+
+function stepBack() {
+  speech = {}
+  clearVerdict()
+  Object.assign(app, undo.pop())
+  selected = fresh = null
+  tip = ''
+  moves++
+  save()
+  run()
+}
+
+async function suggest() {
+  const { s } = app, at = moves
+  tip = 'Đang nghĩ…'
+  render()
+  const { arms, pick } = await rating()
+  if (at !== moves) return
+  const a = arms[pick].action
+  if (a.card !== undefined) selected = a.card
+  tip = advice(s, a)
+  render()
+}
+
+function advice(s, a) {
+  if (a.type === 'eat') return `Nên ăn ${label(s.last.card)}.`
+  if (a.type === 'draw') return canEat(s) ? 'Nên bốc, đừng ăn lá này.' : 'Không ăn được, bốc thôi.'
+  if (a.type === 'lay') return 'Hạ bài thôi.'
+  if (a.type === 'send') return `Nên gửi ${label(a.card)}, bớt ${rank(a.card)} điểm rác.`
+  const why = hasLaid(s, 0) ? `bớt ${rank(a.card)} điểm rác`
+    : isolated(s, a.card) ? 'lá này không còn cửa ghép với lá nào trên tay'
+    : 'thử nhiều thế bài thì bỏ lá này lợi nhất'
+  return `Nên đánh ${label(a.card)}: ${why}.`
+}
+
+function deal(dealer) {
+  speech = {}
+  clearVerdict()
+  undo = []
+  tip = ''
+  moves++
+  app.s = newGame(dealer)
+  app.msg = `${NAMES[dealer]} đi trước`
+  selected = fresh = null
+  save()
+  run()
+}
+
+// ---- Vẽ ----
+const face = c => `<i>${RANKS[rank(c) - 1]}</i><u>${SUITS[suit(c)]}&#xFE0E;</u>`
+const spoken = c => `${RANKS[rank(c) - 1]} ${SPOKEN[suit(c)]}`
+const color = c => suit(c) > 1 ? 'red' : ''
+const small = (c, cls = '') => `<span class="card ${color(c)} ${cls}" data-c="${c}" role="img" aria-label="${spoken(c)}">${face(c)}</span>`
+const row = (cards, cls = '', mark = () => '') => cards.length ? `<div class="row ${cls}">${cards.map(c => small(c, mark(c))).join('')}</div>` : ''
+
+function seat(i) {
+  const { s } = app
+  const total = practice() ? s.money[i] : totals()[i] + (s.phase === 'end' ? 0 : s.money[i])
+  const mom = hasLaid(s, i) && !s.table[i].length
+  return `<section class="seat p${i} ${s.turn === i && s.phase !== 'end' ? 'turn' : ''}" aria-label="${NAMES[i]}">
+    <div class="who" data-seat="${i}">${badge(i)}<b>${NAMES[i]}</b><span>${signed(total)}</span>${speech[i] ? `<q class="say">${speech[i]}</q>` : ''}</div>
+    ${i ? `<div class="count">${mom ? 'Móm, còn' : 'Còn'} ${s.hands[i].length} lá</div>` : ''}
+    <div class="piles">
+      ${i ? row(s.eaten[i], '', () => 'ate') : ''}
+      ${s.table[i].map(m => row(m, 'meld')).join('')}
+      ${row(s.discards[i], 'waste', c => s.last?.card === c && s.phase === 'draw' ? 'last' : '')}
+    </div></section>`
+}
+
+function handHtml() {
+  const { s } = app
+  const b = best(s.hands[0], s.eaten[0])
+  const key = app.bySuit ? c => suit(c) * 13 + rank(c) : c => c
+  const groups = [...b.melds.map(m => [...m].sort((x, y) => x - y)), [...b.trash].sort((x, y) => key(x) - key(y))]
+  return groups.map((g, gi) => g.map((c, i) => {
+    const eaten = s.eaten[0].includes(c)
+    const cls = [color(c), gi < b.melds.length ? 'in' : '', eaten ? 'ate' : '', c === fresh ? 'fresh' : ''].join(' ')
+    const note = (eaten ? ', đã ăn' : gi < b.melds.length ? ', trong phỏm' : '') + (c === fresh ? ', mới lấy' : '')
+    return `<div class="slot ${gi && !i ? 'gap' : ''}"><button class="card ${cls}" data-c="${c}" data-pick="${c}" aria-pressed="${c === selected}" aria-label="${spoken(c)}${note}">${face(c)}</button></div>`
+  }).join('')).join('')
+}
+
+function actionsHtml() {
+  const { s } = app
+  const sort = `<button class="sort" data-do="sort" aria-label="Xếp bài lẻ theo ${app.bySuit ? 'số' : 'chất'}">Xếp</button>`
+  if (s.phase === 'end') return `<button class="main" data-do="end">Xem kết quả</button>`
+  if (s.turn !== 0) return sort
+  if (s.phase === 'draw') return `${sort}<button data-do="draw">Bốc</button>${canEat(s) ? `<button class="main" data-do="eat">Ăn ${label(s.last.card)}</button>` : ''}`
+  if (s.phase === 'lay') return `${sort}<button class="main" data-do="lay">Hạ bài</button>`
+  const sendable = s.hands[0].some(c => canSend(s, c))
+  return `${sort}${sendable ? `<button data-do="send" ${selected !== null && canSend(s, selected) ? '' : 'disabled'}>Gửi</button>` : ''}
+    <button class="main" data-do="discard" ${selected !== null && canDiscard(s, selected) ? '' : 'disabled'}>Đánh</button>`
+}
+
+function hint() {
+  const { s } = app
+  if (s.turn !== 0 || s.phase === 'end') return ''
+  if (s.phase === 'draw') return canEat(s) ? 'Bạn ăn được lá này, hoặc bốc.' : 'Tới lượt bạn bốc.'
+  if (s.phase === 'lay') return 'Lượt cuối: hạ bài.'
+  if (selected !== null && !canDiscard(s, selected)) return 'Lá này thuộc phỏm có lá đã ăn, không đánh được.'
+  const send = s.hands[0].filter(c => canSend(s, c))
+  if (send.length) return `Gửi được ${send.map(label).join(', ')}.`
+  return 'Chọn một lá để đánh.'
+}
+
+function render() {
+  const { s } = app
+  const rects = new Map([...document.querySelectorAll('body > :not(dialog, #home) [data-c]')].map(e => [e.dataset.c, e.getBoundingClientRect()]))
+  const focus = document.activeElement?.dataset ?? {}
+  $('game').innerHTML = `
+    <div class="bar"><button data-do="menu">Menu</button>${practice() ? `<span>
+      <button data-do="undo" ${undo.length ? '' : 'disabled'}>Đi lại</button>
+      <button data-do="hint" ${s.turn === 0 && s.phase !== 'end' ? '' : 'disabled'}>Gợi ý</button></span>` : ''}</div>
+    ${seat(2)}${seat(3)}
+    <div class="mid"><button class="stock" data-do="draw" aria-label="Bốc bài, nọc còn ${s.stock.length} lá" ${s.turn === 0 && s.phase === 'draw' ? '' : 'disabled'}>${s.stock.length}</button><small>Nọc</small></div>
+    ${seat(1)}${seat(0)}`
+  $('hand').innerHTML = handHtml()
+  $('actions').innerHTML = actionsHtml()
+  const text = [app.msg && app.msg + '.', tip || hint()].filter(Boolean).join(' ')
+  if ($('status').textContent !== text) $('status').textContent = text
+  if (focus.pick) document.querySelector(`[data-pick="${focus.pick}"]`)?.focus()
+  else if (focus.do) document.querySelector(`#actions [data-do="${focus.do}"], .bar [data-do="${focus.do}"]`)?.focus()
+  $('grade').textContent = verdict
+  if (practice() && s.turn === 0 && s.phase !== 'end') rating() // tính sẵn lúc bạn còn đang nghĩ
+  if (rects.size) slide(rects)
+  clearTimeout(slowTimer)
+  if (s.turn === 0 && s.phase !== 'end') slowTimer = setTimeout(() => {
+    if (document.querySelector('dialog[open]')) return
+    say(1 + Math.floor(Math.random() * 3), 'slow')
+    render()
+  }, 25000)
+}
+
+// Lá bài trượt từ chỗ cũ sang chỗ mới; lá mới xuất hiện thì đi từ nọc hoặc từ người đánh ra nó
+function slide(rects) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  for (const el of document.querySelectorAll('body > :not(dialog, #home) [data-c]')) {
+    const from = rects.get(el.dataset.c) ??
+      (el.dataset.pick ? document.querySelector('.stock') : el.closest('.seat').querySelector('.who')).getBoundingClientRect()
+    const to = el.getBoundingClientRect()
+    const dx = from.left - to.left, dy = from.top - to.top
+    if (Math.abs(dx) + Math.abs(dy) < 2) continue
+    el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${Math.min(from.width / to.width, 2)})`, transformOrigin: '0 0', zIndex: 9 }, { transform: 'none', transformOrigin: '0 0', zIndex: 9 }],
+      { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' })
+  }
+}
+
+function showEnd() {
+  const { s } = app, r = s.result
+  const order = r.ranking ?? [r.winner, ...[0, 1, 2, 3].filter(i => i !== r.winner)]
+  const place = (i, k) => {
+    if (r.type === 'u') return i === r.winner ? 'Ù' : i === r.blamed ? 'Đền cả làng' : ''
+    return (r.mom.includes(i) ? 'Móm' : ['Nhất', 'Nhì', 'Ba', 'Bét'][k]) + `, ${points(s.hands[i])} điểm rác`
+  }
+  $('end').innerHTML = `<form method="dialog">
+    <h2>${NAMES[r.winner]} ${r.type === 'u' ? 'ù!' : 'về nhất'}</h2>
+    ${verdict ? `<p>${verdict}</p>` : ''}
+    <div>${order.map((i, k) => `<div class="score"><div>${badge(i)} <b>${NAMES[i]}</b> ${place(i, k)}${speech[i] ? `<br><q>${speech[i]}</q>` : ''}</div><strong>${signed(s.money[i])}</strong>
+      <div class="piles">${s.table[i].map(m => row(m)).join('')}${row([...s.hands[i]].sort((a, b) => a - b))}</div></div>`).join('')}</div>
+    <button class="main" value="next">Ván mới</button>
+    ${undo.length ? '<button value="undo">Đi lại nước cuối</button>' : ''}
+    <button value="menu">Đổi trình độ máy</button></form>`
+  if (!$('end').open) $('end').showModal()
+}
+
+const atHome = () => document.body.classList.contains('home')
+
+function showHome() {
+  speech = {}
+  clearTimeout(slowTimer)
+  round++ // dừng máy đang đánh; bấm chơi tiếp thì chạy lại
+  moves++
+  document.body.classList.add('home')
+  const here = app.s && app.s.phase !== 'end', there = app.parked.s && app.parked.s.phase !== 'end'
+  $('play-note').textContent = (practice() ? there : here) ? 'Bạn đang dở một ván' : 'Ba người máy, bốn trình độ, có tính điểm'
+  $('practice-note').textContent = (practice() ? here : there) ? 'Bạn đang dở một ván' : 'Chấm từng nước, có gợi ý, đi lại được'
+}
+
+function paint() {
+  document.documentElement.dataset.theme = app.theme
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--edge').trim()
+  for (const box of document.querySelectorAll('.themes')) for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.theme === app.theme)
+}
+for (const box of document.querySelectorAll('.themes')) {
+  box.innerHTML = Object.entries(THEMES).map(([id, name]) => `<button type="button" data-theme="${id}"><span>${name}</span></button>`).join('')
+}
+
+function switchMode(mode) {
+  if (mode === app.mode) return
+  const { s, levels, msg } = app
+  Object.assign(app, app.parked, { mode, parked: { s, levels, msg } })
+  clearVerdict()
+  undo = []
+  tip = ''
+  selected = fresh = null
+  save()
+}
+
+function showMenu() {
+  const live = app.s && app.s.phase !== 'end'
+  $('players').innerHTML = app.levels.map((level, i) => `<fieldset><legend>${NAMES[i + 1]}</legend>${LEVELS.map((name, l) =>
+    `<label><input type="radio" name="p${i + 1}" value="${l}" ${l === level ? 'checked' : ''}><span aria-hidden="true">${ICONS[l]}</span>${name}</label>`).join('')}</fieldset>`).join('')
+  $('mode-name').textContent = practice() ? 'Luyện tập' : 'Chơi với máy'
+  $('mode-help').textContent = practice() ? 'Chấm từng nước bạn đi. Có Gợi ý và Đi lại, không cộng điểm.' : ''
+  $('go-home').hidden = atHome()
+  $('start').textContent = live ? 'Bỏ ván này, chơi mới' : 'Chia bài'
+  $('resume').hidden = !live
+  $('start').classList.toggle('main', !live)
+  $('menu').returnValue = ''
+  if (!$('menu').open) $('menu').showModal()
+}
+
+// ---- Sự kiện ----
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-do], [data-pick], [data-mode], button[data-theme]')
+  if (!t || t.disabled) return
+  if (t.dataset.theme) { app.theme = t.dataset.theme; save(); return paint() }
+  if (t.dataset.mode) { switchMode(t.dataset.mode); return showMenu() }
+  if (t.dataset.pick) {
+    const c = +t.dataset.pick
+    selected = selected === c ? null : c
+    return render()
+  }
+  const type = t.dataset.do
+  if (type === 'menu') return showMenu()
+  if (type === 'end') return showEnd()
+  if (type === 'undo') return stepBack()
+  if (type === 'hint') return suggest()
+  if (type === 'sort') { app.bySuit = !app.bySuit; save(); return render() }
+  human(type === 'send' || type === 'discard' ? { type, card: selected } : { type })
+})
+
+$('menu').addEventListener('close', () => {
+  const v = $('menu').returnValue
+  if (v === 'home') return showHome()
+  if (v === 'new') {
+    document.body.classList.remove('home')
+    app.levels = [1, 2, 3].map(i => +document.querySelector(`[name=p${i}]:checked`).value)
+    deal(Math.floor(Math.random() * 4))
+  } else if (v === 'resume' && atHome()) {
+    document.body.classList.remove('home')
+    run()
+  }
+})
+$('end').addEventListener('close', () => {
+  const v = $('end').returnValue
+  $('end').returnValue = ''
+  if (v === 'next') deal(app.s.result.winner) // người thắng đi trước ván sau
+  else if (v === 'undo') stepBack()
+  else if (v === 'menu') showMenu()
+})
+
+paint()
+showHome()
+
+navigator.serviceWorker?.register('sw.js').catch(() => { /* mở qua http: chơi được nhưng không cài được */ })

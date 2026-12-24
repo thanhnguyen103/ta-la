@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tá Lả</title>
+<meta name="description" content="Chơi Tá Lả với ba người chơi máy, bốn mức từ dễ đến thần bài.">
+<meta name="theme-color" content="#8e1b1b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="home">
+<section id="home">
+  <h1>Tá Lả</h1>
+  <p>Bốn người một chiếu, chín lá trên tay, ghép phỏm cho nhẹ bài.</p>
+  <div class="fan" aria-hidden="true"><span class="card "><i>7</i><u>♠&#xFE0E;</u></span><span class="card red"><i>7</i><u>♦&#xFE0E;</u></span><span class="card red"><i>7</i><u>♥&#xFE0E;</u></span><span class="card red"><i>8</i><u>♥&#xFE0E;</u></span><span class="card red"><i>9</i><u>♥&#xFE0E;</u></span></div>
+  <button class="main" data-mode="play"><b>Chơi với máy</b><span id="play-note"></span></button>
+  <button data-mode="practice"><b>Luyện tập</b><span id="practice-note"></span></button>
+  <div class="themes" role="group" aria-label="Mặt bàn"></div>
+</section>
+
+<main id="game"></main>
+<p id="grade" role="status"></p>
+<p id="status" role="status"></p>
+<div id="hand"></div>
+<div id="actions"></div>
+
+<dialog id="menu">
+  <form method="dialog">
+    <h2 id="mode-name"></h2>
+    <p id="mode-help"></p>
+    <p>Chọn trình độ cho từng người, giống hay khác nhau đều được.</p>
+    <div id="players"></div>
+    <button id="resume" value="resume" class="main">Chơi tiếp ván đang dở</button>
+    <button id="start" value="new" class="main"></button>
+    <p>Mặt bàn</p>
+    <div class="themes" role="group" aria-label="Mặt bàn"></div>
+    <button id="go-home" value="home">Về trang chủ</button>
+    <details>
+      <summary>Bốn trình độ</summary>
+      <ul>
+        <li>🐣 Dễ: mới chơi, đánh bừa, hay bỏ lỡ lá ăn.</li>
+        <li>🐔 Vừa: biết giữ cạ, ném lá to.</li>
+        <li>🦊 Khó: nhớ bài đã ra, né cho nhà dưới ăn.</li>
+        <li>👑 Thần bài: nhẩm trước rất nhiều thế bài mỗi lượt.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Luật chơi</summary>
+      <ul>
+        <li>Phỏm là 3–4 lá cùng số, hoặc từ 3 lá liên tiếp cùng chất. A nhỏ nhất, K lớn nhất.</li>
+        <li>Mỗi lượt: ăn lá nhà trên vừa đánh (nếu ghép được phỏm) hoặc bốc, rồi đánh một lá. Mỗi phỏm chỉ có một lá ăn.</li>
+        <li>Bị ăn lá thứ nhất, hai, ba trả 1, 2, 3 điểm. Bị ăn chốt (lá đánh sau khi đã hạ) trả 4.</li>
+        <li>Lượt cuối thì hạ phỏm, gửi lá lẻ vào phỏm trên bàn, rồi đánh. Móm (không có phỏm) thì không được gửi.</li>
+        <li>Tái: đã hạ mà bị ăn chốt thì được thêm một lượt. Có phỏm mới thì hạ thêm, đang móm mà hạ được thì hết móm, tròn bài thì vẫn tính ù.</li>
+        <li>Ít điểm rác nhất thì nhất. Nhì, ba, bét trả 1, 2, 3 điểm; móm trả 4.</li>
+        <li>Ù khi bài thừa tối đa một lá: mỗi nhà trả 5. Ai cho người ù ăn 3 lá thì đền cả làng.</li>
+      </ul>
+    </details>
+  </form>
+</dialog>
+
+<dialog id="end"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
