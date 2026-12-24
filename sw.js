@@ -1,5 +1,5 @@
 // Đổi số phiên bản mỗi lần sửa bất kỳ file nào, nếu không máy đã cài sẽ giữ bản cũ.
-const CACHE = 'tala-6'
+const CACHE = 'tala-7'
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'game.js', 'ai.js', 'talk.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png']
 
 self.addEventListener('install', e => e.waitUntil(

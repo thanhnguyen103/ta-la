@@ -15,7 +15,7 @@ const signed = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0'
 
 // levels: trình độ của ba người chơi máy (ghế 1..3). totals: điểm cộng dồn, riêng cho từng bộ trình độ
 // mode: 'play' | 'practice'. parked: ván và trình độ máy của chế độ kia, để hai chế độ không xoá ván của nhau
-let app = { mode: 'play', levels: [1, 1, 1], totals: {}, s: null, bySuit: false, msg: '', theme: 'chieu', parked: { s: null, levels: [0, 0, 0], msg: '' } }
+let app = { mode: 'play', levels: [1, 1, 1], totals: {}, s: null, bySuit: false, msg: '', theme: 'chieu', talk: true, parked: { s: null, levels: [0, 0, 0], msg: '' } }
 try {
   const old = JSON.parse(localStorage.getItem('tala'))
   if (old && 'level' in old) { // bản trước: cả ba máy chung một mức
@@ -98,6 +98,7 @@ function play(a) {
 }
 
 function say(seat, event) {
+  if (!app.talk) return
   const text = speech[seat] = line(event, seat)
   setTimeout(() => {
     // hết ván thì giữ câu cuối để hiện trong bảng kết quả
@@ -334,6 +335,7 @@ function showHome() {
 
 function paint() {
   document.documentElement.dataset.theme = app.theme
+  $('talk').checked = app.talk
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--edge').trim()
   for (const box of document.querySelectorAll('.themes')) for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.theme === app.theme)
 }
@@ -384,6 +386,13 @@ document.addEventListener('click', e => {
   if (type === 'hint') return suggest()
   if (type === 'sort') { app.bySuit = !app.bySuit; save(); return render() }
   human(type === 'send' || type === 'discard' ? { type, card: selected } : { type })
+})
+
+$('talk').addEventListener('change', e => {
+  app.talk = e.target.checked
+  speech = {}
+  save()
+  if (!atHome()) render()
 })
 
 $('menu').addEventListener('close', () => {
