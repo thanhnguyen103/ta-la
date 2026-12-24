@@ -1,7 +1,8 @@
 import { newGame, act, best, canEat, canSend, canDiscard, hasLaid, points, rank, suit } from './game.js'
 import { answer, grade, view, isolated, LEVELS } from './ai.js'
 import { line, reactions } from './talk.js'
-import { canRead, playSound, readCard, soundsFor, stopReading, unlock, unlockSpeech } from './sound.js'
+import { MOOD, face, tint } from './faces.js'
+import { playSound, soundsFor, unlock } from './sound.js'
 
 const $ = id => document.getElementById(id)
 const NAMES = ['Bạn', 'Cô Hoa', 'Bác Tư', 'Anh Dũng']
@@ -16,7 +17,7 @@ const signed = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0'
 
 // levels: trình độ của ba người chơi máy (ghế 1..3). totals: điểm cộng dồn, riêng cho từng bộ trình độ
 // mode: 'play' | 'practice'. parked: ván và trình độ máy của chế độ kia, để hai chế độ không xoá ván của nhau
-let app = { mode: 'play', levels: [1, 1, 1], totals: {}, s: null, bySuit: false, msg: '', theme: 'chieu', talk: true, sound: true, read: true, parked: { s: null, levels: [0, 0, 0], msg: '' } }
+let app = { mode: 'play', levels: [1, 1, 1], totals: {}, s: null, bySuit: false, msg: '', theme: 'chieu', talk: true, sound: true, scenes: true, parked: { s: null, levels: [0, 0, 0], msg: '' } }
 try {
   const old = JSON.parse(localStorage.getItem('tala'))
   if (old && 'level' in old) { // bản trước: cả ba máy chung một mức
@@ -31,12 +32,18 @@ let undo = [], tip = '', verdict = '' // chỉ dùng khi luyện tập
 let grading = null // lượt chấm mới nhất
 let rated = { at: -1 } // kết quả tính cho thế bài hiện tại, Gợi ý và chấm điểm dùng chung
 let moves = 0 // tăng mỗi khi thế bài đổi, để bỏ gợi ý đã cũ
+let moods = {}, changed = [] // biểu cảm đang hiện của từng ghế, và ghế vừa đổi biểu cảm
+let scene = null // cảnh tung chiêu đang chạy
 let speech = {}, slowTimer // speech[ghế]: câu đang hiện trong bong bóng
 let round = 0 // tăng khi bỏ ván, để vòng lặp của ván cũ tự dừng
 
 const totals = () => app.totals[app.levels.join()] ??= [0, 0, 0, 0]
 const practice = () => app.mode === 'practice'
 const badge = i => i ? `<span class="lv" role="img" aria-label="trình độ ${LEVELS[app.levels[i - 1]]}" title="${LEVELS[app.levels[i - 1]]}">${ICONS[app.levels[i - 1]]}</span>` : ''
+
+// Bình thường thì mặt thản nhiên; đã móm thì khóc tới hết ván
+const moodOf = i => moods[i] ?? (app.s && hasLaid(app.s, i) && !app.s.table[i].length ? 'cry' : 'calm')
+const avatar = i => i ? `<span class="ava">${face(i, moodOf(i))}${badge(i)}</span>` : ''
 
 function save() {
   try { localStorage.setItem('tala', JSON.stringify(app)) } catch { /* bộ nhớ bị chặn: vẫn chơi được */ }
@@ -88,8 +95,13 @@ function play(a) {
   act(s, a)
   if (s.phase === 'end') speech = {}
   if (app.sound) soundsFor(s, a, t).forEach(playSound)
-  if (app.read && a.type === 'discard') readCard(a.card)
+  if (s.phase === 'end') moods = {}
+  // lời thoại thì lúc nói lúc không, còn nét mặt luôn đổi theo sự kiện
+  for (const [seat, event] of reactions(s, a, t, last, () => 0)) if (event !== 'idle') feel(seat, event)
+  if (s.result?.type === 'u') for (const i of [1, 2, 3]) if (i !== s.result.winner) feel(i, 'lose')
   for (const [seat, event] of reactions(s, a, t, last)) say(seat, event)
+  if (s.result?.type === 'u') cutIn('Ù!!!', s.result.winner ? [s.result.winner] : [1, 2, 3], NAMES[s.result.winner])
+  else if (a.type === 'eat' && hasLaid(s, last.from)) cutIn('Ăn chốt!', [t || last.from], NAMES[t])
   if (s.result?.type === 'u') app.msg = `${NAMES[s.result.winner]} ù`
   if (me) {
     selected = null
@@ -98,6 +110,33 @@ function play(a) {
   if (s.phase === 'end' && !practice()) s.money.forEach((m, i) => { totals()[i] += m })
   save()
   render()
+}
+
+function feel(seat, event) {
+  const mood = moods[seat] = MOOD[event]
+  changed.push(seat)
+  setTimeout(() => {
+    // hết ván thì giữ nét mặt để hiện trong bảng kết quả
+    if (moods[seat] !== mood || app.s.phase === 'end') return
+    delete moods[seat]
+    const el = document.querySelector(`.p${seat} .face`)
+    if (el) el.outerHTML = face(seat, moodOf(seat))
+  }, 3500)
+}
+
+// Cảnh lướt qua màn hình khi ù hoặc ăn chốt; ván chờ cảnh xong, chạm để bỏ qua
+function cutIn(title, seats, name) {
+  if (!app.scenes || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const box = $('cutin')
+  box.innerHTML = `<div class="lines"></div><div class="band" style="--tint:${tint(seats[0])}">${seats.map(i => face(i, moodOf(i))).join('')}</div>
+    <p><small>${name}</small>${title}</p>`
+  box.hidden = false
+  if (app.sound) playSound('whoosh')
+  scene = new Promise(done => {
+    const close = () => { box.hidden = true; box.onclick = null; scene = null; done() }
+    const timer = setTimeout(close, 1300)
+    box.onclick = () => { clearTimeout(timer); close() }
+  })
 }
 
 function say(seat, event) {
@@ -116,12 +155,14 @@ async function run() {
   const { s } = app
   render()
   while (s.phase !== 'end' && s.turn !== 0) {
+    await scene
+    if (id !== round) return
     const [a] = await Promise.all([ask(app.levels[s.turn - 1]), wait(s.phase === 'draw' ? 550 : 750)])
     if (id !== round) return
     play(a)
   }
   if (s.phase === 'end') {
-    await Promise.all([wait(900), grading])
+    await Promise.all([wait(900), grading, scene])
     if (id === round) showEnd()
   }
 }
@@ -161,6 +202,7 @@ async function judge(a, last) {
 
 function stepBack() {
   speech = {}
+  moods = {}
   clearVerdict()
   Object.assign(app, undo.pop())
   selected = fresh = null
@@ -195,6 +237,7 @@ function advice(s, a) {
 
 function deal(dealer) {
   speech = {}
+  moods = {}
   clearVerdict()
   undo = []
   tip = ''
@@ -208,10 +251,10 @@ function deal(dealer) {
 }
 
 // ---- Vẽ ----
-const face = c => `<i>${RANKS[rank(c) - 1]}</i><u>${SUITS[suit(c)]}&#xFE0E;</u>`
+const cardFace = c => `<i>${RANKS[rank(c) - 1]}</i><u>${SUITS[suit(c)]}&#xFE0E;</u>`
 const spoken = c => `${RANKS[rank(c) - 1]} ${SPOKEN[suit(c)]}`
 const color = c => suit(c) > 1 ? 'red' : ''
-const small = (c, cls = '') => `<span class="card ${color(c)} ${cls}" data-c="${c}" role="img" aria-label="${spoken(c)}">${face(c)}</span>`
+const small = (c, cls = '') => `<span class="card ${color(c)} ${cls}" data-c="${c}" role="img" aria-label="${spoken(c)}">${cardFace(c)}</span>`
 const row = (cards, cls = '', mark = () => '') => cards.length ? `<div class="row ${cls}">${cards.map(c => small(c, mark(c))).join('')}</div>` : ''
 
 function seat(i) {
@@ -219,8 +262,7 @@ function seat(i) {
   const total = practice() ? s.money[i] : totals()[i] + (s.phase === 'end' ? 0 : s.money[i])
   const mom = hasLaid(s, i) && !s.table[i].length
   return `<section class="seat p${i} ${s.turn === i && s.phase !== 'end' ? 'turn' : ''}" aria-label="${NAMES[i]}">
-    <div class="who" data-seat="${i}">${badge(i)}<b>${NAMES[i]}</b><span>${signed(total)}</span>${speech[i] ? `<q class="say">${speech[i]}</q>` : ''}</div>
-    ${i ? `<div class="count">${mom ? 'Móm, còn' : 'Còn'} ${s.hands[i].length} lá</div>` : ''}
+    <div class="who" data-seat="${i}">${avatar(i)}<div><b>${NAMES[i]}</b> ${i ? `<div class="count">${signed(total)} · ${mom ? 'móm ' : ''}${s.hands[i].length} lá</div>` : `<span>${signed(total)}</span>`}</div>${speech[i] ? `<q class="say">${speech[i]}</q>` : ''}</div>
     <div class="piles">
       ${i ? row(s.eaten[i], '', () => 'ate') : ''}
       ${s.table[i].map(m => row(m, 'meld')).join('')}
@@ -237,7 +279,7 @@ function handHtml() {
     const eaten = s.eaten[0].includes(c)
     const cls = [color(c), gi < b.melds.length ? 'in' : '', eaten ? 'ate' : '', c === fresh ? 'fresh' : ''].join(' ')
     const note = (eaten ? ', đã ăn' : gi < b.melds.length ? ', trong phỏm' : '') + (c === fresh ? ', mới lấy' : '')
-    return `<div class="slot ${gi && !i ? 'gap' : ''}"><button class="card ${cls}" data-c="${c}" data-pick="${c}" aria-pressed="${c === selected}" aria-label="${spoken(c)}${note}">${face(c)}</button></div>`
+    return `<div class="slot ${gi && !i ? 'gap' : ''}"><button class="card ${cls}" data-c="${c}" data-pick="${c}" aria-pressed="${c === selected}" aria-label="${spoken(c)}${note}">${cardFace(c)}</button></div>`
   }).join('')).join('')
 }
 
@@ -284,10 +326,14 @@ function render() {
   $('grade').textContent = verdict
   if (practice() && s.turn === 0 && s.phase !== 'end') rating() // tính sẵn lúc bạn còn đang nghĩ
   if (rects.size) slide(rects)
+  for (const i of changed.splice(0)) document.querySelector(`.p${i} .face`)?.animate(
+    [{ transform: 'scale(1)' }, { transform: 'scale(1.35) rotate(-6deg)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' })
   clearTimeout(slowTimer)
   if (s.turn === 0 && s.phase !== 'end') slowTimer = setTimeout(() => {
     if (document.querySelector('dialog[open]')) return
-    say(1 + Math.floor(Math.random() * 3), 'slow')
+    const seat = 1 + Math.floor(Math.random() * 3)
+    say(seat, 'slow')
+    feel(seat, 'slow')
     render()
   }, 25000)
 }
@@ -316,7 +362,7 @@ function showEnd() {
   $('end').innerHTML = `<form method="dialog">
     <h2>${NAMES[r.winner]} ${r.type === 'u' ? 'ù!' : 'về nhất'}</h2>
     ${verdict ? `<p>${verdict}</p>` : ''}
-    <div>${order.map((i, k) => `<div class="score"><div>${badge(i)} <b>${NAMES[i]}</b> ${place(i, k)}${speech[i] ? `<br><q>${speech[i]}</q>` : ''}</div><strong>${signed(s.money[i])}</strong>
+    <div>${order.map((i, k) => `<div class="score">${avatar(i)}<div><b>${NAMES[i]}</b> ${place(i, k)}${speech[i] ? `<br><q>${speech[i]}</q>` : ''}</div><strong>${signed(s.money[i])}</strong>
       <div class="piles">${s.table[i].map(m => row(m)).join('')}${row([...s.hands[i]].sort((a, b) => a - b))}</div></div>`).join('')}</div>
     <button class="main" value="next">Ván mới</button>
     ${undo.length ? '<button value="undo">Đi lại nước cuối</button>' : ''}
@@ -328,8 +374,9 @@ const atHome = () => document.body.classList.contains('home')
 
 function showHome() {
   speech = {}
+  moods = {}
+  $('cutin').click()
   clearTimeout(slowTimer)
-  stopReading()
   round++ // dừng máy đang đánh; bấm chơi tiếp thì chạy lại
   moves++
   document.body.classList.add('home')
@@ -342,7 +389,7 @@ function paint() {
   document.documentElement.dataset.theme = app.theme
   $('talk').checked = app.talk
   $('sound').checked = app.sound
-  $('read').checked = app.read
+  $('scenes').checked = app.scenes
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--edge').trim()
   for (const box of document.querySelectorAll('.themes')) for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.theme === app.theme)
 }
@@ -363,13 +410,12 @@ function switchMode(mode) {
 
 function showMenu() {
   const live = app.s && app.s.phase !== 'end'
-  $('players').innerHTML = app.levels.map((level, i) => `<fieldset><legend>${NAMES[i + 1]}</legend>${LEVELS.map((name, l) =>
+  $('players').innerHTML = app.levels.map((level, i) => `<fieldset><legend>${face(i + 1)}${NAMES[i + 1]}</legend>${LEVELS.map((name, l) =>
     `<label><input type="radio" name="p${i + 1}" value="${l}" ${l === level ? 'checked' : ''}><span aria-hidden="true">${ICONS[l]}</span>${name}</label>`).join('')}</fieldset>`).join('')
   $('mode-name').textContent = practice() ? 'Luyện tập' : 'Chơi với máy'
   $('mode-help').textContent = practice() ? 'Chấm từng nước bạn đi. Có Gợi ý và Đi lại, không cộng điểm.' : ''
   $('start').textContent = live ? 'Bỏ ván này, chơi mới' : 'Chia bài'
   $('resume').hidden = !live
-  $('no-voice').hidden = canRead()
   $('start').classList.toggle('main', !live)
   $('menu').returnValue = ''
   if (!$('menu').open) $('menu').showModal()
@@ -378,7 +424,6 @@ function showMenu() {
 // ---- Sự kiện ----
 document.addEventListener('click', e => {
   if (app.sound) unlock()
-  if (app.read) unlockSpeech()
   const t = e.target.closest('[data-do], [data-pick], [data-mode], button[data-theme]')
   if (!t || t.disabled) return
   if (t.dataset.theme) { app.theme = t.dataset.theme; save(); return paint() }
@@ -404,11 +449,9 @@ $('sound').addEventListener('change', async e => {
   if (app.sound) playSound('eat') // nghe thử
 })
 
-$('read').addEventListener('change', e => {
-  app.read = e.target.checked
+$('scenes').addEventListener('change', e => {
+  app.scenes = e.target.checked
   save()
-  if (app.read) readCard(27) // đọc thử: bảy cơ
-  else stopReading()
 })
 
 $('talk').addEventListener('change', e => {

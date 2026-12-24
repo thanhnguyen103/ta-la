@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { best, newGame, act, canEat, canSend, canDiscard, eat, lay, discard, points } from './game.js'
 import { decide, grade, rate, view, isolated } from './ai.js'
 import { line, reactions } from './talk.js'
-import { SOUNDS, cardWords, soundsFor } from './sound.js'
+import { MOOD, face } from './faces.js'
+import { SOUNDS, soundsFor } from './sound.js'
 
 // '7r' -> lá bài; chất: b bích, c chuồn, r rô, h cơ
 const C = str => str.split(' ').filter(Boolean).map(x => {
@@ -145,14 +146,12 @@ test('lời thoại, âm thanh: sự kiện nào cũng có, không nói hộ ng�
         assert.ok(seat >= 1 && seat <= 3)
         const first = line(event, seat)
         assert.ok(first)
+        assert.match(face(seat, MOOD[event]), /^<svg/)
+        assert.doesNotMatch(face(seat, MOOD[event]), /undefined|NaN/)
         assert.notEqual(line(event, seat), first)
       }
     }
   }
-})
-
-test('đọc lá bài', () => {
-  assert.deepEqual(C('Ab 7h 10c Jr Qb Kh').map(cardWords), ['át bích', 'bảy cơ', 'mười chuồn', 'bồi rô', 'đầm bích', 'ca cơ'])
 })
 
 test('chơi trọn ván ở mọi mức: đủ 52 lá, tổng điểm bằng 0, mỗi người 4 lá rác', () => {

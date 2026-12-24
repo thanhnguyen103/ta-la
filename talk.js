@@ -76,7 +76,7 @@ export function reactions(s, a, t, last, rng = Math.random) {
   const out = []
   const add = (seat, event, chance) => { if (seat && rng() < chance) out.push([seat, event]) }
   if (s.phase === 'end') {
-    const r = s.result, loser = r.type === 'u' ? r.blamed ?? 1 + Math.floor(rng() * 3) : r.ranking[3]
+    const r = s.result, loser = r.type === 'u' ? r.blamed ?? (r.winner + 1 + Math.floor(rng() * 3)) % 4 : r.ranking[3]
     add(r.winner, r.type === 'u' ? 'full' : 'win', 1)
     if (loser !== r.winner) add(loser, 'lose', 1)
   } else if (a.type === 'eat') {

@@ -1,5 +1,4 @@
 // Âm thanh tạo trực tiếp bằng Web Audio, không cần tải file nào.
-import { rank, suit } from './game.js'
 
 function tone(ctx, out, freq, at, dur, gain = 0.2, type = 'triangle') {
   const osc = ctx.createOscillator(), g = ctx.createGain()
@@ -41,6 +40,7 @@ export const SOUNDS = {
   mom: (c, o, t) => notes(c, o, t, [330, 262, 196], 0.17, 0.3, 0.2),
   full: (c, o, t) => notes(c, o, t, [523, 659, 784, 1047, 784, 1047, 1319], 0.11, 0.35, 0.22),
   win: (c, o, t) => notes(c, o, t, [523, 659, 784, 1047], 0.12, 0.35, 0.2),
+  whoosh: (c, o, t) => paper(c, o, t, 0.5, 900, 1.6),
   lose: (c, o, t) => notes(c, o, t, [440, 392, 330], 0.18, 0.35, 0.16),
 }
 
@@ -67,41 +67,4 @@ export function unlock() {
 
 export function playSound(name) {
   if (ctx?.state === 'running') SOUNDS[name](ctx, out, ctx.currentTime)
-}
-
-// ---- Đọc lá bài bằng giọng tiếng Việt có sẵn của máy ----
-const NUMBERS = ['át', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín', 'mười', 'bồi', 'đầm', 'ca']
-export const cardWords = c => `${NUMBERS[rank(c) - 1]} ${['bích', 'chuồn', 'rô', 'cơ'][suit(c)]}`
-
-const speech = globalThis.speechSynthesis
-speech?.getVoices() // danh sách giọng nạp dần, gọi sớm để lúc cần đã có
-
-// false khi máy có danh sách giọng mà không có tiếng Việt: thà im còn hơn đọc bằng giọng Anh.
-// Danh sách rỗng thì vẫn thử, vì có máy Android không báo giọng nào mà vẫn đọc được.
-export function canRead() {
-  const voices = speech?.getVoices() ?? []
-  return !!speech && (!voices.length || voices.some(v => /^vi/i.test(v.lang)))
-}
-
-export function readCard(c) {
-  if (!canRead()) return
-  const u = new SpeechSynthesisUtterance(cardWords(c))
-  const voices = speech.getVoices().filter(v => /^vi/i.test(v.lang))
-  u.voice = voices.find(v => v.localService) ?? voices[0] ?? null // giọng có sẵn trong máy thì đọc được khi offline
-  u.lang = 'vi-VN'
-  u.rate = 1.15
-  speech.cancel() // máy đánh nhanh thì bỏ lá cũ, đọc lá mới
-  speech.speak(u)
-}
-
-export const stopReading = () => speech?.cancel()
-
-let speechReady = false
-// iOS chỉ cho đọc nếu lần đầu tiên nằm trong một cú chạm
-export function unlockSpeech() {
-  if (speechReady || !speech) return
-  speechReady = true
-  const u = new SpeechSynthesisUtterance(' ')
-  u.volume = 0
-  speech.speak(u)
 }
