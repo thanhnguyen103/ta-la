@@ -107,6 +107,7 @@ function play(a) {
   for (const [seat, event] of reactions(s, a, t, last)) say(seat, event)
   if (s.result?.type === 'u') cutIn('Ù!!!', s.result.winner ? [s.result.winner] : [1, 2, 3], NAMES[s.result.winner])
   else if (a.type === 'eat' && hasLaid(s, last.from)) cutIn('Ăn chốt!', [t || last.from], NAMES[t])
+  else if (a.type === 'eat' && Math.random() < 0.7) cutIn(`Ăn ${label(last.card)}!`, [t || last.from], NAMES[t], 1200) // ăn thường xảy ra nhiều nên cảnh ngắn
   if (s.result?.type === 'u') app.msg = `${NAMES[s.result.winner]} ù`
   if (me) {
     selected = null
@@ -156,18 +157,19 @@ function feel(seat, event) {
   }, 3500)
 }
 
-// Cảnh lướt qua màn hình khi ù hoặc ăn chốt; ván chờ cảnh xong, chạm để bỏ qua
-function cutIn(title, seats, name, mood) {
+// Cảnh lướt qua màn hình khi ù, ăn chốt hoặc ăn thường; ván chờ cảnh xong, chạm để bỏ qua
+function cutIn(title, seats, name, ms = 2200) {
   if (!app.scenes) return
   const box = $('cutin')
-  box.innerHTML = `<div class="lines"></div><div class="band" style="--tint:${tint(seats[0])}">${seats.map(i => face(i, mood ?? moodOf(i))).join('')}</div>
+  box.innerHTML = `<div class="lines"></div><div class="band" style="--tint:${tint(seats[0])}">${seats.map(i => face(i, moodOf(i))).join('')}</div>
     <p><small>${name}</small>${title}</p>`
   ;(document.querySelector('dialog[open]') ?? document.body).append(box) // bảng đang mở che mọi thứ nằm ngoài nó
+  box.style.setProperty('--time', `${ms}ms`)
   box.hidden = false
   if (app.sound) playSound('whoosh')
   scene = new Promise(done => {
     const close = () => { box.hidden = true; box.onclick = null; scene = null; done() }
-    const timer = setTimeout(close, 1300)
+    const timer = setTimeout(close, ms)
     box.onclick = () => { clearTimeout(timer); close() }
   })
 }
