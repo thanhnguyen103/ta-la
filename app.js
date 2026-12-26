@@ -700,4 +700,19 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hush(
 document.addEventListener('visibilitychange', async () => { // iPhone giữ nguyên trang cũ khi mở lại từ nền
   if (!document.hidden) (await sw?.getRegistration())?.update().catch(() => { /* mất mạng */ })
 })
+$('update').addEventListener('click', async () => {
+  const show = text => { $('update').textContent = text }
+  show('Đang kiểm tra…')
+  try {
+    const reg = await sw.getRegistration()
+    await reg.update()
+    const next = reg.installing ?? reg.waiting
+    if (!next) return show('Đã là bản mới nhất')
+    show('Đang tải bản mới…')
+    next.addEventListener('statechange', () => {
+      if (next.state === 'activated') { stale = true; refresh() }
+      if (next.state === 'redundant') show('Tải lỗi, chạm để thử lại')
+    })
+  } catch { show('Không kiểm tra được, chạm để thử lại') } // mất mạng, hoặc trình duyệt chặn service worker
+})
 sw?.register('sw.js').catch(() => { /* mở qua http: chơi được nhưng không cài được */ })
