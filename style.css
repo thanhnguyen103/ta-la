@@ -270,10 +270,11 @@ ul { padding-left: 18px; display: grid; gap: 7px; }
 .themes button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--card), 0 0 0 5px var(--ink); }
 @media (max-height: 460px) and (orientation: landscape) { #home .themes { grid-column: 1 / -1; grid-template-columns: repeat(5, 1fr); } .themes button { min-height: 40px; } }
 /* hiện trên đầu bảng, nhưng đứng sau trong HTML để phím Enter không bấm nhầm vào nó */
-#menu header { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-#mode-name { text-align: right; }
-#menu #go-home { flex: none; display: flex; align-items: center; gap: 5px; width: auto; min-height: 40px; padding: 0 16px 0 9px; border-radius: 20px; background: #35190f14; box-shadow: none; color: var(--head); font-size: 15px; }
-#go-home svg { width: 18px; height: 18px; }
+/* hai cột bên bằng nhau để tên chế độ nằm đúng giữa */
+#menu header { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; }
+#mode-name { text-align: center; }
+#menu #go-home { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: #35190f14; box-shadow: none; color: var(--head); }
+#go-home svg { width: 22px; height: 22px; translate: -1px; }
 #mode-help { font-size: 13px; }
 
 @media (max-width: 350px) { .who { gap: 9px; padding-right: 6px; } .who .face { width: 38px; height: 38px; } }
