@@ -529,8 +529,8 @@ function showHome() {
   moves++
   document.body.classList.add('home')
   const here = app.s && app.s.phase !== 'end', there = app.parked.s && app.parked.s.phase !== 'end'
-  $('play-note').textContent = (practice() ? there : here) ? 'Bạn đang dở một ván' : 'Ba người máy, bốn trình độ, có tính điểm'
-  $('practice-note').textContent = (practice() ? here : there) ? 'Bạn đang dở một ván' : 'Chấm từng nước, có gợi ý, đi lại được'
+  $('play-note').textContent = (practice() ? there : here) ? 'Đang dở một ván' : ''
+  $('practice-note').textContent = (practice() ? here : there) ? 'Đang dở một ván' : ''
 }
 
 function paint() {
