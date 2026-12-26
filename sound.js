@@ -40,6 +40,13 @@ export const SOUNDS = {
   mom: (c, o, t) => notes(c, o, t, [330, 262, 196], 0.17, 0.3, 0.2),
   full: (c, o, t) => notes(c, o, t, [523, 659, 784, 1047, 784, 1047, 1319], 0.11, 0.35, 0.22),
   win: (c, o, t) => notes(c, o, t, [523, 659, 784, 1047], 0.12, 0.35, 0.2),
+  // nhạc hiệu ở sảnh: giai điệu ngũ cung tự đặt, có bè trầm nhún nhảy
+  theme: (c, o, t) => {
+    [[0, 587], [1, 659], [2, 784], [3, 659], [4, 880], [6, 784], [7, 880], [8, 988], [10, 1175], [11, 988], [12, 1175]]
+      .forEach(([k, f]) => tone(c, o, f, t + k * 0.13, k === 12 ? 0.6 : 0.24, 0.3))
+    ;[[0, 196], [2, 294], [4, 220], [6, 294], [8, 196], [10, 294], [12, 196]].forEach(([k, f]) => tone(c, o, f, t + k * 0.13, 0.22, 0.25, 'sine'))
+  },
+  siren: (c, o, t) => { for (let i = 0; i < 6; i++) tone(c, o, i % 2 ? 622 : 830, t + i * 0.22, 0.24, 0.16) },
   whoosh: (c, o, t) => paper(c, o, t, 0.5, 900, 1.6),
   lose: (c, o, t) => notes(c, o, t, [440, 392, 330], 0.18, 0.35, 0.16),
 }
@@ -67,4 +74,36 @@ export function unlock() {
 
 export function playSound(name) {
   if (ctx?.state === 'running') SOUNDS[name](ctx, out, ctx.currentTime)
+}
+
+// ---- Giọng đọc tiếng Việt có sẵn trong máy; máy không có thì chỉ hiện chữ ----
+const speech = globalThis.speechSynthesis
+speech?.getVoices() // danh sách giọng nạp dần, gọi sớm để lúc cần đã có
+let speechReady = false, speakTimer
+
+// iOS chỉ cho nói sau khi đã gọi speak() một lần ngay trong cú chạm
+export function unlockSpeech() {
+  if (speechReady || !speech) return
+  speechReady = true
+  const u = new SpeechSynthesisUtterance(' ')
+  u.volume = 0
+  speech.speak(u)
+}
+
+export function speak(text, delay = 0) {
+  hush()
+  speakTimer = setTimeout(() => {
+    const voices = speech?.getVoices().filter(v => /^vi/i.test(v.lang)) ?? []
+    if (!voices.length) return
+    const u = new SpeechSynthesisUtterance(text.replace(/^\P{L}+/u, '')) // bỏ emoji đầu câu
+    u.voice = voices.find(v => v.localService) ?? voices[0] // giọng trong máy thì đọc được cả khi mất mạng
+    u.lang = 'vi-VN'
+    u.rate = 1.05
+    speech.speak(u)
+  }, delay)
+}
+
+export function hush() {
+  clearTimeout(speakTimer)
+  speech?.cancel()
 }

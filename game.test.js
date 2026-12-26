@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { best, newGame, act, canEat, canSend, canDiscard, eat, lay, discard, points } from './game.js'
 import { compare, decide, grade, guess, prospects, rate, view, isolated } from './ai.js'
-import { line, reactions } from './talk.js'
+import { JOKES, joke, line, reactions } from './talk.js'
 import { MOOD, face, hand } from './faces.js'
 import { TIPS, move, setup } from './book.js'
 import { SOUNDS, soundsFor } from './sound.js'
@@ -243,6 +243,12 @@ test('mức Vừa thắng mức Dễ', () => {
     sum += s.money[g % 4]
   }
   assert.ok(sum / 1500 > 1)
+})
+
+test('câu đùa: đủ ngắn để nằm trong hai dòng ở sảnh, không lặp liền nhau', () => {
+  for (const j of JOKES) assert.ok(j.text.length <= 58, `${j.text.length}: ${j.text}`)
+  for (let i = 0, last; i < 200; i++) { const j = joke(); assert.notEqual(j, last); last = j }
+  assert.ok(SOUNDS.siren && SOUNDS.theme)
 })
 
 test('số phiên bản ở sảnh khớp với sw.js', () => {

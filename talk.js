@@ -62,6 +62,27 @@ const LINES = {
   ],
 }
 
+// Câu đùa ở sảnh và thỉnh thoảng trong ván, tự viết (trừ câu tục ngữ). `siren`: có tiếng còi đi trước
+export const JOKES = [
+  { siren: true, text: '🚨 Công an tới! À nhầm, xe kem đi ngang thôi.' },
+  { siren: true, text: '🚨 Cất tiền đi! À quên, chiếu này có tiền đâu.' },
+  { siren: true, text: '👮 Chơi vui thì được, ăn tiền là mời lên phường!' },
+  { siren: true, text: '👮 Các anh công an dặn: đánh vui thôi, đừng ăn tiền.' },
+  { siren: true, text: '🚓 Còi đâu đấy? May quá, mình chỉ chơi lấy điểm.' },
+  { text: '📜 Cờ bạc là bác thằng bần. Mình chơi điểm thôi!' },
+  { text: '💼 Muốn giàu thì đi làm, muốn vui thì đánh Tá Lả.' },
+  { text: '🛒 Tiền chợ để đi chợ, đừng để trên chiếu bạc.' },
+  { text: '😂 Thua điểm thì cười, thua tiền thì mếu.' },
+  { text: '🐷 Nuôi heo đất thì có tiền, nuôi máu đỏ đen thì hết.' },
+  { text: '🍜 Cuối tháng hết tiền thì ăn mì, đừng đánh bài gỡ.' },
+  { text: '🏠 Nghèo mà vui, còn hơn cầm sổ đỏ ra chiếu bạc.' },
+]
+let lastJoke
+export function joke(rng = Math.random) {
+  const pool = JOKES.filter(j => j !== lastJoke)
+  return lastJoke = pool[Math.floor(rng() * pool.length)]
+}
+
 const lastSaid = {}
 
 // Một câu của ghế `seat` cho sự kiện, không lặp câu người đó vừa nói

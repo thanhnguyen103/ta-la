@@ -1,9 +1,9 @@
 import { newGame, act, best, canEat, canSend, canDiscard, hasLaid, points, rank, suit } from './game.js'
 import { answer, grade, view, isolated, prospects, LEVELS } from './ai.js'
-import { line, reactions } from './talk.js'
+import { joke, line, reactions } from './talk.js'
 import { MOOD, face, hand, tint } from './faces.js'
 import { TIPS, setup } from './book.js'
-import { playSound, soundsFor, unlock } from './sound.js'
+import { hush, playSound, soundsFor, speak, unlock, unlockSpeech } from './sound.js'
 
 const $ = id => document.getElementById(id)
 const NAMES = ['Bạn', 'Cô Hoa', 'Bác Tư', 'Anh Dũng']
@@ -18,7 +18,7 @@ const signed = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0'
 
 // levels: trình độ của ba người chơi máy (ghế 1..3). totals: điểm cộng dồn, riêng cho từng bộ trình độ
 // mode: 'play' | 'practice'. parked: ván và trình độ máy của chế độ kia, để hai chế độ không xoá ván của nhau
-let app = { mode: 'play', levels: [1, 1, 1], totals: {}, s: null, bySuit: false, msg: '', theme: 'chieu', talk: true, sound: true, scenes: true, parked: { s: null, levels: [0, 0, 0], msg: '' } }
+let app = { mode: 'play', levels: [1, 1, 1], totals: {}, s: null, bySuit: false, msg: '', theme: 'chieu', talk: true, sound: true, scenes: true, jokes: true, parked: { s: null, levels: [0, 0, 0], msg: '' } }
 try {
   const old = JSON.parse(localStorage.getItem('tala'))
   if (old && 'level' in old) { // bản trước: cả ba máy chung một mức
@@ -110,6 +110,7 @@ function play(a) {
     selected = null
     fresh = a.type === 'draw' || a.type === 'eat' ? s.hands[0].find(c => !had.has(c)) ?? null : null
   }
+  if (a.type === 'discard' && s.phase !== 'end') maybeJoke()
   if (s.phase === 'end' && !practice()) s.money.forEach((m, i) => { totals()[i] += m })
   save()
   render()
@@ -169,15 +170,32 @@ function cutIn(title, seats, name, mood) {
   })
 }
 
-function say(seat, event) {
+// Câu đùa: ở sảnh hiện thay lời giới thiệu, trong ván thì Bác Tư nói
+let quip = null, quipAt = 0
+function tellJoke(j, intro) {
+  if (!app.sound) return
+  playSound(j.siren ? 'siren' : intro ?? 'turn')
+  speak(j.text, j.siren ? 1400 : intro ? 2300 : 500)
+}
+
+function maybeJoke() {
+  // trung bình khoảng một câu mỗi ván, cách nhau ít nhất 45 giây
+  if (!app.jokes || !app.talk || app.drill || scene || speech[2] || Date.now() - quipAt < 45000 || Math.random() > 0.06) return
+  const j = joke()
+  quipAt = Date.now()
+  say(2, null, j.text, 5500)
+  tellJoke(j)
+}
+
+function say(seat, event, words, ms = 3200) {
   if (!app.talk) return
-  const text = speech[seat] = line(event, seat)
+  const text = speech[seat] = words ?? line(event, seat)
   setTimeout(() => {
     // hết ván thì giữ câu cuối để hiện trong bảng kết quả
     if (speech[seat] !== text || app.s.phase === 'end') return
     delete speech[seat]
     document.querySelector(`.p${seat} .say`)?.remove()
-  }, 3200)
+  }, ms)
 }
 
 async function run() {
@@ -519,6 +537,12 @@ function showEnd() {
 }
 
 const atHome = () => document.body.classList.contains('home')
+const INTRO = $('intro').textContent
+
+function showQuip() {
+  quip = app.jokes ? joke() : null
+  $('intro').textContent = quip?.text ?? INTRO
+}
 
 function showHome() {
   speech = {}
@@ -528,6 +552,7 @@ function showHome() {
   round++ // dừng máy đang đánh; bấm chơi tiếp thì chạy lại
   moves++
   document.body.classList.add('home')
+  showQuip()
   const here = app.s && app.s.phase !== 'end', there = app.parked.s && app.parked.s.phase !== 'end'
   $('play-note').textContent = (practice() ? there : here) ? 'Đang dở một ván' : ''
   $('practice-note').textContent = (practice() ? here : there) ? 'Đang dở một ván' : ''
@@ -538,6 +563,7 @@ function paint() {
   $('talk').checked = app.talk
   $('sound').checked = app.sound
   $('scenes').checked = app.scenes
+  $('jokes').checked = app.jokes
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--edge').trim()
   for (const box of document.querySelectorAll('.themes')) for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.theme === app.theme)
 }
@@ -578,6 +604,14 @@ function showMenu() {
 // ---- Sự kiện ----
 document.addEventListener('keydown', () => document.documentElement.classList.add('keys'), true)
 document.addEventListener('pointerdown', () => document.documentElement.classList.remove('keys'), true)
+let greeted = false
+document.addEventListener('click', async e => {
+  if (!app.sound || greeted || !e.isTrusted) return // showHome() cũng tự gọi click()
+  greeted = true // mỗi lần mở app chỉ chào một lần, ở cú chạm đầu tiên
+  unlockSpeech()
+  await unlock()
+  if (app.sound && app.jokes && quip && atHome()) tellJoke(quip, 'theme')
+})
 document.addEventListener('click', e => {
   if (app.sound) unlock()
   const t = e.target.closest('[data-do], [data-pick], [data-mode], [data-drill], button[data-theme]')
@@ -604,6 +638,7 @@ document.addEventListener('click', e => {
 $('sound').addEventListener('change', async e => {
   app.sound = e.target.checked
   save()
+  if (!app.sound) hush()
   await unlock()
   if (app.sound) playSound('eat') // nghe thử
 })
@@ -612,6 +647,14 @@ $('scenes').addEventListener('change', e => {
   app.scenes = e.target.checked
   save()
   if (app.scenes) cutIn('Ù!!!', [1 + Math.floor(Math.random() * 3)], 'Xem thử', 'star')
+})
+
+$('jokes').addEventListener('change', e => {
+  app.jokes = e.target.checked
+  save()
+  hush()
+  if (atHome()) showQuip()
+  if (app.jokes) tellJoke(quip ?? joke()) // nghe thử
 })
 
 $('talk').addEventListener('change', e => {
@@ -653,6 +696,7 @@ let stale = false
 const refresh = () => { if (stale && atHome() && !document.querySelector('dialog[open]')) location.reload() }
 if (sw?.controller) sw.addEventListener('controllerchange', () => { stale = true; refresh() }) // lần cài đầu thì không cần
 document.addEventListener('close', () => setTimeout(refresh), true) // chờ bảng xử lý xong nút vừa bấm
+document.addEventListener('visibilitychange', () => { if (document.hidden) hush() })
 document.addEventListener('visibilitychange', async () => { // iPhone giữ nguyên trang cũ khi mở lại từ nền
   if (!document.hidden) (await sw?.getRegistration())?.update().catch(() => { /* mất mạng */ })
 })
