@@ -158,7 +158,7 @@ function feel(seat, event) {
 
 // Cảnh lướt qua màn hình khi ù hoặc ăn chốt; ván chờ cảnh xong, chạm để bỏ qua
 function cutIn(title, seats, name, mood) {
-  if (!app.scenes || calmMotion()) return
+  if (!app.scenes) return
   const box = $('cutin')
   box.innerHTML = `<div class="lines"></div><div class="band" style="--tint:${tint(seats[0])}">${seats.map(i => face(i, mood ?? moodOf(i))).join('')}</div>
     <p><small>${name}</small>${title}</p>`

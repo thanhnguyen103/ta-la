@@ -306,4 +306,9 @@ body { position: relative; isolation: isolate; }
 @keyframes cut-lines { to { rotate: 16deg; } }
 @keyframes cut-band { from { transform: translateX(-110%) rotate(-7deg); } 22%, 80% { transform: rotate(-7deg); } to { transform: translateX(110%) rotate(-7deg); } }
 @keyframes cut-text { 0%, 14% { transform: rotate(-7deg) scale(3); opacity: 0; } 32%, 100% { transform: rotate(-7deg) scale(1); opacity: 1; } }
+/* máy bật giảm chuyển động (có máy tự bật khi tiết kiệm pin): vẫn hiện cảnh, chỉ mờ dần chứ không bay */
+@media (prefers-reduced-motion: reduce) {
+  #cutin .lines, #cutin .band, #cutin p { animation: none; }
+  #cutin .band, #cutin p { transform: rotate(-7deg); }
+}
 @media (max-height: 460px) and (orientation: landscape) { .face { width: 34px; height: 34px; } #cutin p { top: 50%; left: 66%; font-size: 24vh; } #cutin .band { justify-content: flex-start; padding-left: 27vw; height: 62vh; } }
