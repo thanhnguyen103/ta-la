@@ -157,9 +157,9 @@ q { quotes: none; }
 button.ask { position: relative; display: inline; width: auto; min-height: 0; padding: 0 2px; background: none; box-shadow: none; color: var(--head); font-size: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .ask::after { content: ""; position: absolute; inset: -13px -12px; } /* nới vùng bấm cho vừa ngón tay */
 #status { min-height: 48px; padding: 6px 18px 0; text-align: center; text-wrap: balance; }
-#hand { display: flex; justify-content: center; padding: 14px 16px 6px; --w: var(--hw); min-height: calc(var(--hw) * 1.42 + 20px); }
+#hand { touch-action: none; display: flex; justify-content: center; padding: 14px 16px 6px; --w: var(--hw); min-height: calc(var(--hw) * 1.42 + 20px); }
 #hand .card i { font-size: calc(var(--w) * .4); letter-spacing: -.09em; }
-#hand .card { transition: translate .12s; touch-action: manipulation; }
+#hand .card { transition: translate .12s; touch-action: none; }
 /* lá sau chồng lên lá trước, luôn vừa bề ngang màn hình */
 #hand .slot { flex: 0 1 calc(var(--hw) * .8); min-width: 0; }
 #hand .slot:last-child { flex: none; width: var(--hw); }
@@ -168,6 +168,8 @@ button.ask { position: relative; display: inline; width: auto; min-height: 0; pa
 #hand .ate { background: #e2f3df; }
 #hand .fresh::after { content: ""; position: absolute; left: 9%; bottom: 7%; width: 9px; height: 9px; border-radius: 50%; background: #1559c0; }
 #hand [aria-pressed=true] { translate: 0 -13px; box-shadow: 0 0 0 2px var(--accent), 0 4px 8px #35190f66; }
+#hand .lift { translate: 0 -16px; }
+#hand .drag { z-index: 9; transition: none; box-shadow: 0 0 0 2px var(--accent), 0 12px 20px #35190f80; }
 
 #actions { display: flex; gap: 10px; padding: 6px 18px 12px; min-height: 66px; }
 #actions button, dialog button { flex: 1; min-height: 48px; border-radius: 10px; font-weight: 700; font-size: 17px; color: var(--ink); background: var(--cream); box-shadow: inset 0 0 0 2px var(--ink); }

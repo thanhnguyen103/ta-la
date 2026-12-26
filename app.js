@@ -471,7 +471,7 @@ function hint() {
   if (selected !== null && !canDiscard(s, selected)) return 'Lá này thuộc phỏm có lá đã ăn, không đánh được.'
   const send = s.hands[0].filter(c => canSend(s, c))
   if (send.length) return `Gửi được ${send.map(label).join(', ')}.`
-  return 'Chọn một lá để đánh.'
+  return 'Chọn một lá để đánh, hoặc hất lá đó lên.'
 }
 
 function render() {
@@ -486,6 +486,7 @@ function render() {
     <div class="mid"><button class="stock" data-do="draw" aria-label="Bốc bài, nọc còn ${s.stock.length} lá" ${s.turn === 0 && s.phase === 'draw' ? '' : 'disabled'}>${s.stock.length}</button><small>Nọc</small></div>
     ${seat(1)}${seat(0)}`
   $('hand').innerHTML = handHtml()
+  raise(raised)
   $('actions').innerHTML = actionsHtml()
   const text = [app.msg && app.msg + '.', tip || hint()].filter(Boolean).join(' ')
   if ($('status').textContent !== text) $('status').textContent = text
@@ -633,6 +634,84 @@ document.addEventListener('click', e => {
   if (type === 'sort') { app.bySuit = !app.bySuit; save(); return render() }
   human(type === 'send' || type === 'discard' ? { type, card: selected } : { type })
 })
+
+// ---- Lướt và hất bài ----
+// Lá dưới ngón tay (hoặc chuột) nhô lên; giữ rồi hất lên thì đánh, kéo trở xuống thì thôi.
+// Nhớ số của lá chứ không nhớ phần tử, vì render() vẽ lại cả tay bài.
+let raised = null, grip = null, swiped = false
+const cardEl = c => document.querySelector(`#hand [data-pick="${c}"]`)
+
+function raise(c) {
+  raised = c
+  for (const el of document.querySelectorAll('#hand .card')) el.classList.toggle('lift', +el.dataset.pick === c)
+}
+
+// Dò theo cột chứ không theo phần tử dưới tay, để lá nhô lên không tự tuột khỏi chuột
+function cardAt(x) {
+  const slots = [...document.querySelectorAll('#hand .slot')]
+  if (!slots.length || x < slots[0].getBoundingClientRect().left || x > slots.at(-1).getBoundingClientRect().right) return null
+  return +slots.findLast(el => el.getBoundingClientRect().left <= x).firstChild.dataset.pick
+}
+
+const canThrow = () => app.s?.turn === 0 && app.s.phase === 'play'
+
+document.addEventListener('pointerdown', e => {
+  swiped = false
+  if (!e.isPrimary || e.button || !e.target.closest('#hand')) return
+  raise(cardAt(e.clientX))
+  if (raised !== null) grip = { id: e.pointerId, x: e.clientX, y: e.clientY, lastY: e.clientY, at: e.timeStamp, speed: 0, up: false }
+})
+
+document.addEventListener('pointermove', e => {
+  if (!grip) { // chuột lướt qua, chưa bấm
+    if (e.pointerType === 'mouse') {
+      const c = e.target.closest?.('#hand') ? cardAt(e.clientX) : null
+      if (c !== raised) raise(c)
+    }
+    return
+  }
+  if (e.pointerId === grip.id) follow(e)
+})
+
+function follow(e) {
+  if (e.timeStamp > grip.at) grip.speed = (grip.lastY - e.clientY) / (e.timeStamp - grip.at)
+  grip.lastY = e.clientY
+  grip.at = e.timeStamp
+  if (!grip.up) {
+    // xét hướng lên trước, để hất chéo không bị coi là lướt sang lá bên
+    const rise = grip.y - e.clientY
+    if (canThrow() && rise > 18 && rise > Math.abs(e.clientX - grip.x) * 0.6) grip.up = swiped = true
+    else {
+      const c = cardAt(e.clientX)
+      if (c === null || c === raised) return
+      raise(c)
+      swiped = true
+      return void Object.assign(grip, { x: e.clientX, y: e.clientY })
+    }
+  }
+  const el = cardEl(raised)
+  if (!el) return
+  el.classList.add('drag')
+  el.style.translate = `${e.clientX - grip.x}px ${Math.min(0, e.clientY - grip.y) - 16}px`
+}
+
+function letGo(e) {
+  if (e.pointerId !== grip?.id) return
+  if (e.type === 'pointerup' && e.clientY !== grip.lastY) follow(e) // hất quá nhanh thì chỉ có sự kiện buông tay
+  const { up, y, at, speed } = grip, c = raised, rise = y - e.clientY
+  grip = null
+  if (e.pointerType !== 'mouse') raise(null)
+  if (e.type === 'pointercancel' || !swiped) { cardEl(c)?.style.removeProperty('translate'); return cardEl(c)?.classList.remove('drag') }
+  // hất nhanh thì chỉ cần một đoạn ngắn, kéo chậm thì phải đưa hẳn lá ra khỏi tay bài
+  const thrown = up && canThrow() && (rise > 80 || rise > 25 && speed > 0.5 && e.timeStamp - at < 80)
+  if (thrown && canDiscard(app.s, c)) return human({ type: 'discard', card: c })
+  if (!up || thrown) selected = c // lướt rồi buông thì chọn lá đó; lá không được đánh thì dòng nhắc nói lý do
+  render()
+}
+document.addEventListener('pointerup', letGo)
+document.addEventListener('pointercancel', letGo)
+// Cú click đi kèm sau khi lướt hoặc hất không được tính là bấm chọn lá
+document.addEventListener('click', e => { if (swiped && e.detail) { swiped = false; e.stopPropagation() } }, true)
 
 $('players').addEventListener('input', e => {
   const l = e.target.value
