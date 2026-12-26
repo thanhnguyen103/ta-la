@@ -647,4 +647,13 @@ paint()
 leaveDrill() // tải lại trang giữa lúc chơi thử
 showHome()
 
-navigator.serviceWorker?.register('sw.js').catch(() => { /* mở qua http: chơi được nhưng không cài được */ })
+// Có bản mới thì tự tải lại, chỉ khi đang ở sảnh và không mở bảng nào; đang chơi thì đợi tới lúc về sảnh
+const sw = navigator.serviceWorker
+let stale = false
+const refresh = () => { if (stale && atHome() && !document.querySelector('dialog[open]')) location.reload() }
+if (sw?.controller) sw.addEventListener('controllerchange', () => { stale = true; refresh() }) // lần cài đầu thì không cần
+document.addEventListener('close', () => setTimeout(refresh), true) // chờ bảng xử lý xong nút vừa bấm
+document.addEventListener('visibilitychange', async () => { // iPhone giữ nguyên trang cũ khi mở lại từ nền
+  if (!document.hidden) (await sw?.getRegistration())?.update().catch(() => { /* mất mạng */ })
+})
+sw?.register('sw.js').catch(() => { /* mở qua http: chơi được nhưng không cài được */ })
