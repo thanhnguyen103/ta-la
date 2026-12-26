@@ -245,9 +245,11 @@ test('mức Vừa thắng mức Dễ', () => {
   assert.ok(sum / 1500 > 1)
 })
 
-test('câu đùa: đủ ngắn để nằm trong hai dòng ở sảnh, không lặp liền nhau', () => {
+test('câu đùa: đủ ngắn để nằm trong hai dòng ở sảnh, nói gần hết mới lặp', () => {
   for (const j of JOKES) assert.ok(j.text.length <= 58, `${j.text.length}: ${j.text}`)
-  for (let i = 0, last; i < 200; i++) { const j = joke(); assert.notEqual(j, last); last = j }
+  const told = [], said = Array.from({ length: 300 }, () => joke(told).text), gap = JOKES.length - 10
+  said.forEach((t, i) => assert.ok(!said.slice(Math.max(0, i - gap), i).includes(t), t))
+  assert.equal(new Set(said).size, JOKES.length)
   assert.ok(SOUNDS.siren && SOUNDS.theme)
 })
 

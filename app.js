@@ -18,7 +18,7 @@ const signed = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0'
 
 // levels: trình độ của ba người chơi máy (ghế 1..3). totals: điểm cộng dồn, riêng cho từng bộ trình độ
 // mode: 'play' | 'practice'. parked: ván và trình độ máy của chế độ kia, để hai chế độ không xoá ván của nhau
-let app = { mode: 'play', levels: [1, 1, 1], totals: {}, s: null, bySuit: false, msg: '', theme: 'chieu', talk: true, sound: true, scenes: true, jokes: true, parked: { s: null, levels: [0, 0, 0], msg: '' } }
+let app = { mode: 'play', levels: [1, 1, 1], totals: {}, s: null, bySuit: false, msg: '', theme: 'chieu', talk: true, sound: true, scenes: true, jokes: true, told: [], parked: { s: null, levels: [0, 0, 0], msg: '' } }
 try {
   const old = JSON.parse(localStorage.getItem('tala'))
   if (old && 'level' in old) { // bản trước: cả ba máy chung một mức
@@ -28,6 +28,8 @@ try {
   }
   app = { ...app, ...old }
 } catch { /* dữ liệu lưu bị hỏng hoặc bị chặn: chơi từ đầu */ }
+// Các công tắc đã ẩn: luôn bật, kể cả với máy từng tắt ở bản trước
+Object.assign(app, { sound: true, scenes: true, jokes: true, talk: true })
 let selected = null, fresh = null
 let undo = [], tip = '', verdict = '' // chỉ dùng khi luyện tập
 let grading = null // lượt chấm mới nhất
@@ -181,7 +183,7 @@ function tellJoke(j, intro) {
 function maybeJoke() {
   // trung bình khoảng một câu mỗi ván, cách nhau ít nhất 45 giây
   if (!app.jokes || !app.talk || app.drill || scene || speech[2] || Date.now() - quipAt < 45000 || Math.random() > 0.06) return
-  const j = joke()
+  const j = joke(app.told)
   quipAt = Date.now()
   say(2, null, j.text, 5500)
   tellJoke(j)
@@ -540,7 +542,8 @@ const atHome = () => document.body.classList.contains('home')
 const INTRO = $('intro').textContent
 
 function showQuip() {
-  quip = app.jokes ? joke() : null
+  quip = app.jokes ? joke(app.told) : null
+  save()
   $('intro').textContent = quip?.text ?? INTRO
 }
 
@@ -560,10 +563,6 @@ function showHome() {
 
 function paint() {
   document.documentElement.dataset.theme = app.theme
-  $('talk').checked = app.talk
-  $('sound').checked = app.sound
-  $('scenes').checked = app.scenes
-  $('jokes').checked = app.jokes
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--edge').trim()
   for (const box of document.querySelectorAll('.themes')) for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.theme === app.theme)
 }
@@ -590,8 +589,8 @@ function switchMode(mode) {
 
 function showMenu() {
   const live = app.s && app.s.phase !== 'end'
-  $('players').innerHTML = app.levels.map((level, i) => `<fieldset><legend>${face(i + 1)}${NAMES[i + 1]}</legend>${LEVELS.map((name, l) =>
-    `<label><input type="radio" name="p${i + 1}" value="${l}" ${l === level ? 'checked' : ''}><span aria-hidden="true">${ICONS[l]}</span>${name}</label>`).join('')}</fieldset>`).join('')
+  $('players').innerHTML = app.levels.map((level, i) => `<div class="player">${face(i + 1)}<b>${NAMES[i + 1]}</b><output>${ICONS[level]} ${LEVELS[level]}</output>
+    <div class="slider">${LEVELS.map(() => '<i></i>').join('')}<input type="range" name="p${i + 1}" min="0" max="${LEVELS.length - 1}" value="${level}" aria-label="Trình độ của ${NAMES[i + 1]}" aria-valuetext="${LEVELS[level]}"></div></div>`).join('')
   $('mode-name').textContent = practice() ? 'Luyện tập' : 'Chơi với máy'
   $('mode-help').textContent = practice() ? 'Chấm từng nước bạn đi. Có Gợi ý và Đi lại, không cộng điểm.' : ''
   $('start').textContent = live ? 'Bỏ ván này, chơi mới' : 'Chia bài'
@@ -635,41 +634,19 @@ document.addEventListener('click', e => {
   human(type === 'send' || type === 'discard' ? { type, card: selected } : { type })
 })
 
-$('sound').addEventListener('change', async e => {
-  app.sound = e.target.checked
-  save()
-  if (!app.sound) hush()
-  await unlock()
-  if (app.sound) playSound('eat') // nghe thử
+$('players').addEventListener('input', e => {
+  const l = e.target.value
+  e.target.setAttribute('aria-valuetext', LEVELS[l])
+  e.target.closest('.player').querySelector('output').textContent = `${ICONS[l]} ${LEVELS[l]}`
 })
-
-$('scenes').addEventListener('change', e => {
-  app.scenes = e.target.checked
-  save()
-  if (app.scenes) cutIn('Ù!!!', [1 + Math.floor(Math.random() * 3)], 'Xem thử', 'star')
-})
-
-$('jokes').addEventListener('change', e => {
-  app.jokes = e.target.checked
-  save()
-  hush()
-  if (atHome()) showQuip()
-  if (app.jokes) tellJoke(quip ?? joke()) // nghe thử
-})
-
-$('talk').addEventListener('change', e => {
-  app.talk = e.target.checked
-  speech = {}
-  save()
-  if (!atHome()) render()
-})
+$('go-home').addEventListener('click', () => $('menu').close('home'))
 
 $('menu').addEventListener('close', () => {
   const v = $('menu').returnValue
   if (v === 'home') return showHome()
   if (v === 'new') {
     document.body.classList.remove('home')
-    app.levels = [1, 2, 3].map(i => +document.querySelector(`[name=p${i}]:checked`).value)
+    app.levels = [1, 2, 3].map(i => +document.querySelector(`[name=p${i}]`).value)
     deal(Math.floor(Math.random() * 4))
   } else if (v === 'resume' && atHome()) {
     document.body.classList.remove('home')
