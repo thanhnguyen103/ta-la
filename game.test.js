@@ -235,7 +235,7 @@ test('chơi trọn ván ở mọi mức: đủ 52 lá, tổng điểm bằng 0, 
   }
 })
 
-test('mức Vừa thắng mức Dễ', () => {
+test('mức Biết chơi thắng mức Gà', () => {
   let sum = 0
   for (let g = 0; g < 1500; g++) {
     const s = newGame(g >> 2 & 3)

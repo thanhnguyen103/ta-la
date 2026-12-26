@@ -57,7 +57,7 @@ export const TIPS = [
         <li>Phải <b>phá một cạ còn sống</b> để làm mồi: lỗ trung bình khoảng 0,3 điểm mỗi ván. Đừng câu.</li>
         <li>Nhà trên <b>không để ý bài đã ra</b> thì câu không có tác dụng. Chỉ câu người biết đếm bài.</li>
       </ul>
-      <p>Máy mức Khó và Thần bài có đếm bài nên câu được. Người thật có thể dễ hoặc khó mắc câu hơn máy.</p>`,
+      <p>Máy mức Cao thủ và Thần bài có đếm bài nên câu được. Người thật có thể dễ hoặc khó mắc câu hơn máy.</p>`,
     goal: 'Bạn cần một lá 8. 7♠ và 5♥ đều là lá lẻ, bỏ lá nào thì dễ câu hơn?', good: 'Y', bad: 'T',
     pos: [1, 'AufVdYTmwHSbqsypvxWoQKRDEJMaZFIjtgCzLUcXPnOhNkBiGler', 'b + o + z + w < S < D + C +'] },
 ]

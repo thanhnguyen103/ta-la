@@ -1,6 +1,6 @@
 import { rank, best, shuffle, canEat, canSend, canDiscard, act, hasLaid, eatPrice } from './game.js'
 
-export const LEVELS = ['Dễ', 'Vừa', 'Khó', 'Thần bài']
+export const LEVELS = ['Gà', 'Biết chơi', 'Cao thủ', 'Thần bài']
 
 // Những gì người chơi `me` được phép biết. Máy chỉ nhận bản này nên không nhìn trộm được bài.
 export function view(s, me) {
@@ -126,7 +126,7 @@ export function guess(v, rng = Math.random) {
 }
 
 // Thần bài: chia thử nhiều ván có thể xảy ra, đánh tiếp tới hết ván, xem mỗi nước lời bao nhiêu.
-// Trả { arms: [{ action, mean, err }], pick }; mean là điểm hơn kém so với nước của mức Khó, pick là nước nên đi.
+// Trả { arms: [{ action, mean, err }], pick }; mean là điểm hơn kém so với nước của mức Cao thủ, pick là nước nên đi.
 // `all`: xét cả những lá đánh ra sẽ phá phỏm (để chấm nước của người chơi).
 export function rate(v, budget = BUDGET, rng = Math.random, all = false) {
   const plain = rule(v, 2, rng)
@@ -136,7 +136,7 @@ export function rate(v, budget = BUDGET, rng = Math.random, all = false) {
     const cards = all ? v.hands[v.me].filter(c => canDiscard(v, c)) : best(v.hands[v.me], v.eaten[v.me]).trash
     options.push(...cards.filter(c => c !== plain.card).map(card => ({ type: 'discard', card })))
   }
-  // So từng nước với nước của mức Khó (options[0]) trên cùng các ván thử; bỏ dần nước kém rõ rệt.
+  // So từng nước với nước của mức Cao thủ (options[0]) trên cùng các ván thử; bỏ dần nước kém rõ rệt.
   // Chỉ đổi nước khi hơn chắc chắn (trừ đi sai số), để nhiễu không làm máy đánh dở đi.
   const arms = options.map(action => ({ action, sum: 0, sq: 0, n: 0 }))
   const floor = a => a.sum / a.n - error(a), roof = a => a.sum / a.n + error(a)

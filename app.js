@@ -357,7 +357,7 @@ function whyHtml(v, moves, { n, sides, gap, err }, name, quick) {
       <tbody>${line('Về nhất', 'first', percent)}${line('Ù', 'won', percent)}${line('Móm', 'mom', percent)}</tbody>
       <tbody><tr><th colspan="3" scope="rowgroup">Điểm trung bình mỗi ván</th></tr>
       ${line('Ăn bài', 'ate', score)}${line('Bị ăn bài', 'fed', score)}${line('Ván có người ù', 'full', score)}${line('Xếp hạng cuối ván', 'rank', score)}${line('Tổng', 'total', score)}</tbody></table>
-    <p class="fine">Máy không biết bài thật của ba nhà, chỉ đoán từ những lá đã lộ, và coi như họ đánh ở mức Khó. Chênh lệch có thể lệch khoảng ${decimal(2 * err, 1)} điểm.</p>`
+    <p class="fine">Máy không biết bài thật của ba nhà, chỉ đoán từ những lá đã lộ, và coi như họ đánh ở mức Cao thủ. Chênh lệch có thể lệch khoảng ${decimal(2 * err, 1)} điểm.</p>`
 }
 
 // Những điều thấy được ngay trên bàn về một nước đi
@@ -606,7 +606,7 @@ document.addEventListener('pointerdown', () => document.documentElement.classLis
 let greeted = false
 document.addEventListener('click', async e => {
   if (!app.sound || greeted || !e.isTrusted) return // showHome() cũng tự gọi click()
-  greeted = true // mỗi lần mở app chỉ chào một lần, ở cú chạm đầu tiên
+  greeted = true // trình duyệt chặn tiếng trước cú chạm đầu tiên, nên chào ở cú chạm đó
   unlockSpeech()
   await unlock()
   if (app.sound && app.jokes && quip && atHome()) tellJoke(quip, 'theme')
@@ -643,7 +643,10 @@ $('go-home').addEventListener('click', () => $('menu').close('home'))
 
 $('menu').addEventListener('close', () => {
   const v = $('menu').returnValue
-  if (v === 'home') return showHome()
+  if (v === 'home') {
+    showHome()
+    return tellJoke(quip)
+  }
   if (v === 'new') {
     document.body.classList.remove('home')
     app.levels = [1, 2, 3].map(i => +document.querySelector(`[name=p${i}]`).value)
@@ -673,7 +676,12 @@ let stale = false
 const refresh = () => { if (stale && atHome() && !document.querySelector('dialog[open]')) location.reload() }
 if (sw?.controller) sw.addEventListener('controllerchange', () => { stale = true; refresh() }) // lần cài đầu thì không cần
 document.addEventListener('close', () => setTimeout(refresh), true) // chờ bảng xử lý xong nút vừa bấm
-document.addEventListener('visibilitychange', () => { if (document.hidden) hush() })
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return
+  hush()
+  greeted = false // mở lại từ nền thì chào lại bằng câu mới
+  if (atHome()) showQuip()
+})
 document.addEventListener('visibilitychange', async () => { // iPhone giữ nguyên trang cũ khi mở lại từ nền
   if (!document.hidden) (await sw?.getRegistration())?.update().catch(() => { /* mất mạng */ })
 })
