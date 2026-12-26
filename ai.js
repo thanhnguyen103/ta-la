@@ -1,4 +1,4 @@
-import { rank, best, shuffle, canEat, canSend, canDiscard, act, hasLaid } from './game.js'
+import { rank, best, shuffle, canEat, canSend, canDiscard, act, hasLaid, eatPrice } from './game.js'
 
 export const LEVELS = ['Dễ', 'Vừa', 'Khó', 'Thần bài']
 
@@ -94,8 +94,9 @@ function pairsFor(c) {
   return [[x, y], [x, z], [y, z], ...runs]
 }
 
-// Chia thử các lá chưa thấy cho đối thủ. Ai đã đánh k lá thì được đổi k lá, vì bài họ đã gọn hơn bài ngẫu nhiên.
-function guess(v, rng) {
+// Chia thử các lá chưa thấy cho đối thủ. Ai đã đánh k lá thì được đổi k/2 lá ít cửa ghép nhất, vì bài họ đã gọn hơn bài
+// ngẫu nhiên. Đổi đủ k lá, hoặc ưu tiên bỏ lá to, thì nọc đoán ra lệch hẳn so với ván thật (xem test).
+export function guess(v, rng = Math.random) {
   const s = clone(v)
   const mine = new Set(v.hands[v.me])
   const deck = shuffle([...Array(52).keys()].filter(c => !v.pub[c] && !mine.has(c)), rng)
@@ -110,11 +111,12 @@ function guess(v, rng) {
   for (let i = 0; i < 4; i++) if (i !== v.me) s.hands[i].push(...deck.splice(0, v.sizes[i] - s.hands[i].length))
   for (let i = 0; i < 4; i++) {
     if (i === v.me || hasLaid(v, i)) continue
-    for (let k = 0; k < v.tossed[i] && deck.length; k++) {
+    for (let k = 0; k < v.tossed[i] / 2 && deck.length; k++) {
       const hand = [...s.hands[i], deck.shift()]
       const b = best(hand, s.eaten[i])
       if (b.full) { deck.push(hand.pop()); continue } // đã ù thì ván kết thúc rồi
-      const c = pickDiscard({ ...s, turn: i, hands: s.hands.map((h, j) => j === i ? hand : h) }, 1, rng)
+      const keep = c => hand.reduce((n, x) => n + (x === c ? 0 : outs(c, x, v.pub)), rng() / 2)
+      const c = b.trash.map(c => [keep(c), c]).reduce((x, y) => y[0] < x[0] ? y : x)[1]
       s.hands[i] = hand.filter(x => x !== c)
       deck.push(c)
     }
@@ -163,6 +165,56 @@ export function rate(v, budget = BUDGET, rng = Math.random, all = false) {
   return { arms: done, pick: done.reduce((x, a, i) => a.mean - a.err > done[x].mean - done[x].err ? i : x, 0) }
 }
 
+// Lá c trên tay còn chờ những lá nào (need, đi cùng lá `mate`), và nhà dưới có mấy cặp khuất ăn được nó
+export function prospects(s, c) {
+  const hand = s.hands[s.turn], live = x => !s.pub[x] && !hand.includes(x)
+  const waits = new Map()
+  for (const [a, b] of pairsFor(c)) for (const [mate, need] of [[a, b], [b, a]]) {
+    if (hand.includes(mate) && live(need)) waits.set(need, mate)
+  }
+  return {
+    waits: [...waits].map(([need, mate]) => ({ need, mate })),
+    feeds: pairsFor(c).filter(p => p.every(live)).length,
+    inMeld: best(hand, s.eaten[s.turn]).melds.flat().includes(c),
+    late: hasLaid(s, s.turn) || s.stock.length < 4, // không còn lượt để ghép thêm
+  }
+}
+
+// So kỹ hai nước trên cùng các ván thử, tách điểm theo nguồn để giải thích.
+// sides[i]: trung bình mỗi ván; ate + fed + full + rank = total. gap = total của nước đầu trừ nước sau.
+export function compare(v, actions, budget = { ms: 1000, playouts: 16000 }, rng = Math.random) {
+  const me = v.me, sides = actions.map(() => ({ ate: 0, fed: 0, full: 0, rank: 0, total: 0, mom: 0, first: 0, won: 0 }))
+  let n = 0, sum = 0, sq = 0
+  const start = performance.now()
+  while (n * 2 < budget.playouts && performance.now() - start < (budget.ms ?? Infinity)) {
+    const world = guess(v, rng)
+    if (!world) continue
+    const got = actions.map((first, i) => {
+      const s = clone(world), side = sides[i], before = s.money[me]
+      let eats = 0
+      for (let a = first; ; a = rule(s, 2, rng)) {
+        if (a.type === 'eat') {
+          const price = eatPrice(s)
+          if (s.turn === me) { side.ate += price; eats += price }
+          if (s.last.from === me) { side.fed -= price; eats -= price }
+        }
+        act(s, a)
+        if (s.phase === 'end') break
+      }
+      const total = s.money[me] - before, u = s.result.type === 'u'
+      side[u ? 'full' : 'rank'] += total - eats
+      side.total += total
+      if (s.result.winner === me) side[u ? 'won' : 'first']++
+      if (s.result.mom?.includes(me)) side.mom++
+      return total
+    })
+    const d = got[0] - got[1]
+    n++; sum += d; sq += d * d
+  }
+  for (const side of sides) for (const k in side) side[k] /= n
+  return { n, sides, gap: sum / n, err: Math.sqrt(Math.max(sq / n - (sum / n) ** 2, 0) / n) }
+}
+
 // Chấm nước `action` theo kết quả của rate(). Chỉ chê khi khoảng thiệt vượt sai số; null nếu không có gì để chọn.
 export function grade({ arms, pick }, action) {
   const top = arms[pick]
@@ -183,8 +235,8 @@ export function decide(v, level, budget = BUDGET, rng = Math.random) {
   return arms[pick].action
 }
 
-// level = null: chấm mọi nước thay vì chọn một nước
-export const answer = ({ view, level }) => level === null ? rate(view, BUDGET, Math.random, true) : decide(view, level)
+// pair: so kỹ hai nước. level = null: chấm mọi nước thay vì chọn một nước
+export const answer = ({ view, level, pair }) => pair ? compare(view, pair) : level === null ? rate(view, BUDGET, Math.random, true) : decide(view, level)
 
 // Khi chạy trong Web Worker
 if (typeof WorkerGlobalScope !== 'undefined') {

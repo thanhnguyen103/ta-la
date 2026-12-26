@@ -110,8 +110,11 @@ export function draw(s) {
   afterTake(s)
 }
 
+// Ăn chốt (lá của người đã hạ) 4 điểm, còn lại lá thứ n giá n điểm
+export const eatPrice = s => hasLaid(s, s.last.from) ? 4 : Math.min(s.ate[s.turn] + 1, 4)
+
 export function eat(s) {
-  const t = s.turn, { card, from } = s.last
+  const t = s.turn, { card, from } = s.last, price = eatPrice(s)
   s.hands[t].push(card)
   s.eaten[t].push(card)
   s.ate[t]++
@@ -119,8 +122,7 @@ export function eat(s) {
   // Chuyển rác: người hạ đầu bù một lá cho người vừa bị ăn, để cuối ván ai cũng có 4 lá rác.
   const first = (t + s.stock.length) % 4
   if (first !== from && s.discards[first].length) s.discards[from].push(s.discards[first].pop())
-  // Ăn chốt (lá của người đã hạ) 4 điểm, còn lại lá thứ n giá n điểm
-  pay(s, from, t, hasLaid(s, from) ? 4 : Math.min(s.ate[t], 4))
+  pay(s, from, t, price)
   s.last = null
   afterTake(s)
 }

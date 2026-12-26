@@ -1,7 +1,8 @@
 import { newGame, act, best, canEat, canSend, canDiscard, hasLaid, points, rank, suit } from './game.js'
-import { answer, grade, view, isolated, LEVELS } from './ai.js'
+import { answer, grade, view, isolated, prospects, LEVELS } from './ai.js'
 import { line, reactions } from './talk.js'
-import { MOOD, face, tint } from './faces.js'
+import { MOOD, face, hand, tint } from './faces.js'
+import { TIPS, setup } from './book.js'
 import { playSound, soundsFor, unlock } from './sound.js'
 
 const $ = id => document.getElementById(id)
@@ -30,6 +31,8 @@ try {
 let selected = null, fresh = null
 let undo = [], tip = '', verdict = '' // chỉ dùng khi luyện tập
 let grading = null // lượt chấm mới nhất
+let why = null // { v, mine, other }: thế bài và hai nước để giải thích lời chấm
+let reading = null // đang mở bảng giải thích; ván chờ đọc xong
 let rated = { at: -1 } // kết quả tính cho thế bài hiện tại, Gợi ý và chấm điểm dùng chung
 let moves = 0 // tăng mỗi khi thế bài đổi, để bỏ gợi ý đã cũ
 let moods = {}, changed = [] // biểu cảm đang hiện của từng ghế, và ghế vừa đổi biểu cảm
@@ -61,8 +64,8 @@ try {
   }
 } catch { worker = null }
 
-function ask(level) {
-  const job = { view: view(app.s, app.s.turn), level }
+function ask(level, pair, v = view(app.s, app.s.turn)) {
+  const job = { view: v, level, pair }
   if (!worker) return Promise.resolve(answer(job))
   return new Promise(resolve => {
     pending.set(++asks, { ...job, resolve })
@@ -185,11 +188,13 @@ async function run() {
     await scene
     if (id !== round) return
     const [a] = await Promise.all([ask(app.levels[s.turn - 1]), wait(s.phase === 'draw' ? 550 : 750)])
+    await reading
     if (id !== round) return
     play(a)
   }
   if (s.phase === 'end') {
     await Promise.all([wait(900), grading, scene])
+    await reading
     if (id === round) showEnd()
   }
 }
@@ -198,33 +203,155 @@ function human(a) {
   clearVerdict()
   if (practice()) {
     undo.push({ s: structuredClone(app.s), msg: app.msg })
-    if (a.type !== 'lay' && a.type !== 'send') grading = judge(a, app.s.last)
+    if (a.type !== 'lay' && a.type !== 'send') grading = judge(a, view(app.s, 0))
   }
   play(a)
   if (app.s.turn !== 0 || app.s.phase === 'end') run()
 }
 
-function clearVerdict() {
-  verdict = ''
-  grading = null
+// ---- Cẩm nang ----
+const suits = html => html.replace(/[♠♣♦♥]/g, '$&\uFE0E') // giữ ký hiệu chất, không thành emoji
+const drill = () => TIPS.find(t => t.id === app.drill)
+
+function resetTable() {
+  speech = {}
+  moods = {}
+  clearVerdict()
+  undo = []
+  tip = ''
+  selected = fresh = null
+  moves++
 }
 
-async function judge(a, last) {
+function openBook() {
+  const at = app.drill
+  leaveDrill()
+  showHome()
+  $('tips').innerHTML = TIPS.map((t, i) => `${t.group === TIPS[i - 1]?.group ? '' : `<h3>${t.group}</h3>`}
+    <details name="tip" ${t.id === at ? 'open' : ''}><summary>${t.title}</summary><div class="tip">${suits(t.text)}
+      <button type="button" class="main" data-drill="${t.id}">Chơi thử thế bài này</button></div></details>`).join('')
+  $('book').showModal()
+  $('tips').querySelector('[open]')?.scrollIntoView({ block: 'nearest' })
+}
+
+// Ván đang dở được cất vào app.back trong lúc chơi thử, về Cẩm nang thì trả lại
+function startDrill(id) {
+  const { mode, s, levels, msg } = app
+  if (!app.drill) app.back = { mode, s, levels, msg }
+  Object.assign(app, { drill: id, mode: 'practice', levels: [2, 2, 2], msg: '' })
+  app.s = setup(drill())
+  resetTable()
+  $('book').close()
+  document.body.classList.remove('home')
+  save()
+  run()
+}
+
+function leaveDrill() {
+  if (!app.drill) return
+  Object.assign(app, app.back, { drill: null, back: null })
+  resetTable()
+  save()
+}
+
+function clearVerdict() {
+  verdict = ''
+  grading = why = null
+}
+
+const moveName = (a, last) => a.type === 'eat' ? `ăn ${label(last.card)}` : a.type === 'draw' ? 'bốc' : `${a.type === 'send' ? 'gửi' : 'đánh'} ${label(a.card)}`
+const cap = x => x[0].toUpperCase() + x.slice(1)
+const decimal = (n, digits) => n.toFixed(digits).replace('.', ',').replace('-', '−')
+
+async function judge(a, v) {
   const reply = rating()
   await null // để `grading` được gán trước khi so
   const mine = grading
-  const g = grade(await reply, a)
+  const { arms, pick } = await reply, g = grade({ arms, pick }, a)
   if (mine !== grading || !g) return
-  const name = x => x.type === 'eat' ? `ăn ${label(last.card)}` : x.type === 'draw' ? 'bốc' : `đánh ${label(x.card)}`
-  const cap = x => x[0].toUpperCase() + x.slice(1), you = cap(name(a))
-  const more = () => g.gap.toFixed(1).replace('.', ',')
+  const name = x => moveName(x, v.last), you = cap(name(a)), more = () => decimal(g.gap, 1)
+  // đã đi đúng nước tốt nhất thì so với nước tốt thứ nhì
+  const rivals = arms.filter(x => x.action.type !== a.type || x.action.card !== a.card)
+  why = { v, quick: g.gap, mine: a, other: rivals.includes(arms[pick]) ? arms[pick].action : rivals.reduce((x, y) => y.mean > x.mean ? y : x).action }
   verdict = {
     good: () => `✅ ${you}: chuẩn.`,
     ok: () => `🟡 ${you}: tạm được. ${cap(name(g.best))} lợi hơn khoảng ${more()} điểm.`,
     bad: () => `❌ ${you}: nước dở. Nên ${name(g.best)}, lợi hơn khoảng ${more()} điểm.`,
     send: () => `❌ ${you}: quên gửi. Nên gửi ${label(g.best.card)} trước.`,
   }[g.mark]()
-  $('grade').textContent = verdict
+  $('grade').innerHTML = verdictHtml()
+}
+
+const verdictHtml = () => verdict ? `${verdict} <button type="button" class="ask" data-do="why">Tại sao?</button>`
+  : app.drill && !undo.length ? `🎯 ${suits(drill().goal)}` : ''
+
+async function explain() {
+  const { v, mine, other, quick } = why, text = $('why-text'), name = a => cap(moveName(a, v.last))
+  let close
+  reading = new Promise(done => { close = done })
+  $('why').addEventListener('close', () => { reading = null; close() }, { once: true })
+  if (other.type === 'send') {
+    $('why').showModal()
+    text.innerHTML = `<p><b>${name(other)} vào phỏm trên bàn thì bớt được ${rank(other.card)} điểm rác.</b></p>
+      <p>Gửi không mất lượt: gửi xong bạn vẫn đánh một lá như thường. Đánh trước là hết lượt, lá đó nằm lại trên tay và bị tính điểm.</p>`
+    return
+  }
+  // 10 J Q K A bích: năm lá xoè ra trên tay Thần bài
+  text.innerHTML = `<div class="thinker"><div aria-hidden="true">${face(4, 'smug')}<div class="spread">${[36, 40, 44, 48, 0].map(c => small(c)).join('')}</div>${hand}</div>
+    <p>Thần bài đang nhẩm hàng nghìn ván<span class="dots"><i>.</i><i>.</i><i>.</i></span></p></div>
+    <button type="button" class="main" disabled>Xem</button>`
+  $('why').showModal()
+  const [r] = await Promise.all([ask(null, [mine, other], v), wait(1500)]) // máy nhanh cũng kịp thấy cảnh xoè bài
+  const see = text.querySelector('button')
+  if (why?.v !== v || !$('why').open || !see) return
+  text.querySelector('p').textContent = 'Thần bài nhẩm xong rồi!'
+  see.disabled = false
+  see.focus()
+  see.onclick = () => {
+    text.innerHTML = whyHtml(v, [mine, other], r, name, quick)
+    $('why').scrollTop = 0
+    $('why-close').focus({ preventScroll: true })
+  }
+}
+
+function whyHtml(v, moves, { n, sides, gap, err }, name, quick) {
+  const close = Math.abs(gap) <= 2 * err, win = gap > 0 ? 0 : 1, up = sides[win], down = sides[1 - win]
+  const gain = k => up[k] - down[k]
+  const top = ['ate', 'fed', 'full', 'rank'].reduce((a, k) => gain(k) > gain(a) ? k : a)
+  const reason = {
+    ate: 'về sau ăn được nhiều bài hơn',
+    fed: 'ít bị người khác ăn bài hơn',
+    full: gain('won') > 0 ? 'dễ ù hơn' : 'ít bị nhà khác ù trước hơn',
+    rank: gain('mom') < 0 ? 'ít bị móm hơn' : 'cuối ván xếp hạng cao hơn',
+  }[top]
+  const lead = close ? `Hai nước này gần như ngang nhau, chọn nước nào cũng được.`
+    : `${name(moves[win])} lợi hơn khoảng ${decimal(Math.abs(gap), 1)} điểm mỗi ván, chủ yếu vì ${reason}.`
+  const percent = x => `${Math.round(x * 100)}%`, score = x => (x > 0 ? '+' : '') + decimal(x, 2)
+  const line = (title, k, show) => `<tr class="${!close && k === top ? 'top' : ''}"><th scope="row">${title}</th>${sides.map(x => `<td>${show(x[k])}</td>`).join('')}</tr>`
+  // lời chấm phải ra nhanh nên thử ít ván; con số ở đây đáng tin hơn
+  const fix = quick && Math.abs(quick + gap) >= 0.3 ? `<p>Lời chấm nhanh lúc nãy ước tính ${decimal(quick, 1)} điểm. So kỹ hơn thì ra con số trên.</p>` : ''
+  return `<p><b>${lead}</b></p>${fix}
+    ${moves.map(a => `<div class="move">${a.type === 'draw' ? '' : small(a.type === 'eat' ? v.last.card : a.card)}<div><b>${name(a)}</b>${a === moves[0] ? ' (bạn chọn)' : ''}<ul>${facts(v, a).map(x => `<li>${x}</li>`).join('')}</ul></div></div>`).join('')}
+    <p>Máy đánh thử ${n.toLocaleString('vi')} ván cho mỗi nước, bài các nhà chia giống hệt nhau:</p>
+    <table><thead><tr><td></td>${moves.map(a => `<th scope="col">${name(a)}</th>`).join('')}</tr></thead>
+      <tbody>${line('Về nhất', 'first', percent)}${line('Ù', 'won', percent)}${line('Móm', 'mom', percent)}</tbody>
+      <tbody><tr><th colspan="3" scope="rowgroup">Điểm trung bình mỗi ván</th></tr>
+      ${line('Ăn bài', 'ate', score)}${line('Bị ăn bài', 'fed', score)}${line('Ván có người ù', 'full', score)}${line('Xếp hạng cuối ván', 'rank', score)}${line('Tổng', 'total', score)}</tbody></table>
+    <p class="fine">Máy không biết bài thật của ba nhà, chỉ đoán từ những lá đã lộ, và coi như họ đánh ở mức Khó. Chênh lệch có thể lệch khoảng ${decimal(2 * err, 1)} điểm.</p>`
+}
+
+// Những điều thấy được ngay trên bàn về một nước đi
+function facts(v, a) {
+  if (a.type === 'eat') return ['Được điểm ngay và chắc chắn có một phỏm, không lo móm.', 'Lá đã ăn phải giữ trong phỏm, không đánh ra được.']
+  if (a.type === 'draw') return ['Giữ nguyên bài, lấy thêm một lá chưa biết.']
+  const { waits, feeds, inMeld, late } = prospects(v, a.card), out = []
+  const mates = [...new Set(waits.map(w => w.mate))].map(label).join(', ')
+  if (inMeld) out.push('Đang nằm trong phỏm, đánh ra là phá hoặc làm nhỏ phỏm.')
+  else if (late) out.push('Sắp hết ván, không còn lượt để ghép lá này thành phỏm.')
+  else out.push(waits.length ? `Đánh đi là mất ${waits.length} cửa ghép phỏm: chờ ${waits.map(w => label(w.need)).join(', ')} (đi với ${mates}).` : 'Không còn cửa ghép phỏm với lá nào trên tay.')
+  if (v.stock.length) out.push(feeds ? `Còn ${feeds} cặp bài chưa lộ có thể giúp nhà dưới ăn lá này.` : 'Nhà dưới không thể ăn lá này.')
+  out.push(`Bớt ${rank(a.card)} điểm rác.`)
+  return out
 }
 
 function stepBack() {
@@ -263,16 +390,10 @@ function advice(s, a) {
 }
 
 function deal(dealer) {
-  speech = {}
-  moods = {}
-  clearVerdict()
-  undo = []
-  tip = ''
-  moves++
+  resetTable()
   app.s = newGame(dealer)
   if (app.sound) playSound('deal')
   app.msg = `${NAMES[dealer]} đi trước`
-  selected = fresh = null
   save()
   run()
 }
@@ -338,7 +459,7 @@ function render() {
   const rects = new Map([...document.querySelectorAll('body > :not(dialog, #home) [data-c]')].map(e => [e.dataset.c, e.getBoundingClientRect()]))
   const focus = document.activeElement?.dataset ?? {}
   $('game').innerHTML = `
-    <div class="bar"><button data-do="menu">Menu</button>${practice() ? `<span>
+    <div class="bar">${app.drill ? '<button data-do="book">‹ Cẩm nang</button>' : '<button data-do="menu">Menu</button>'}${practice() ? `<span>
       <button data-do="undo" ${undo.length ? '' : 'disabled'}>Đi lại</button>
       <button data-do="hint" ${s.turn === 0 && s.phase !== 'end' ? '' : 'disabled'}>Gợi ý</button></span>` : ''}</div>
     ${seat(2)}${seat(3)}
@@ -349,8 +470,8 @@ function render() {
   const text = [app.msg && app.msg + '.', tip || hint()].filter(Boolean).join(' ')
   if ($('status').textContent !== text) $('status').textContent = text
   if (focus.pick) document.querySelector(`[data-pick="${focus.pick}"]`)?.focus()
-  else if (focus.do) document.querySelector(`#actions [data-do="${focus.do}"], .bar [data-do="${focus.do}"]`)?.focus()
-  $('grade').textContent = verdict
+  else if (focus.do) document.querySelector(`#actions [data-do="${focus.do}"], .bar [data-do="${focus.do}"], #grade [data-do="${focus.do}"]`)?.focus()
+  $('grade').innerHTML = verdictHtml()
   if (practice() && s.turn === 0 && s.phase !== 'end') rating() // tính sẵn lúc bạn còn đang nghĩ
   if (rects.size) slide(rects)
   for (const i of changed.splice(0)) document.querySelector(`.p${i} .face`)?.animate(
@@ -388,12 +509,12 @@ function showEnd() {
   }
   $('end').innerHTML = `<form method="dialog">
     <h2>${NAMES[r.winner]} ${r.type === 'u' ? 'ù!' : 'về nhất'}</h2>
-    ${verdict ? `<p>${verdict}</p>` : ''}
+    ${verdict ? `<p>${verdictHtml()}</p>` : ''}
     <div>${order.map((i, k) => `<div class="score">${avatar(i)}<div><b>${NAMES[i]}</b> ${place(i, k)}${speech[i] ? `<br><q>${speech[i]}</q>` : ''}</div><strong>${signed(s.money[i])}</strong>
       <div class="piles">${s.table[i].map(m => row(m)).join('')}${row([...s.hands[i]].sort((a, b) => a - b))}</div></div>`).join('')}</div>
-    <button class="main" value="next">Ván mới</button>
+    <button class="main" value="next">${app.drill ? 'Thử lại thế bài này' : 'Ván mới'}</button>
     ${undo.length ? '<button value="undo">Đi lại nước cuối</button>' : ''}
-    <button value="menu">Đổi trình độ máy</button></form>`
+    ${app.drill ? '<button value="book">‹ Cẩm nang</button>' : '<button value="menu">Đổi trình độ máy</button>'}</form>`
   if (!$('end').open) $('end').showModal()
 }
 
@@ -455,11 +576,14 @@ function showMenu() {
 }
 
 // ---- Sự kiện ----
+document.addEventListener('keydown', () => document.documentElement.classList.add('keys'), true)
+document.addEventListener('pointerdown', () => document.documentElement.classList.remove('keys'), true)
 document.addEventListener('click', e => {
   if (app.sound) unlock()
-  const t = e.target.closest('[data-do], [data-pick], [data-mode], button[data-theme]')
+  const t = e.target.closest('[data-do], [data-pick], [data-mode], [data-drill], button[data-theme]')
   if (!t || t.disabled) return
   if (t.dataset.theme) { app.theme = t.dataset.theme; save(); return paint() }
+  if (t.dataset.drill) return startDrill(t.dataset.drill)
   if (t.dataset.mode) { switchMode(t.dataset.mode); return showMenu() }
   if (t.dataset.pick) {
     const c = +t.dataset.pick
@@ -468,9 +592,11 @@ document.addEventListener('click', e => {
   }
   const type = t.dataset.do
   if (type === 'menu') return showMenu()
+  if (type === 'book') return openBook()
   if (type === 'end') return showEnd()
   if (type === 'undo') return stepBack()
   if (type === 'hint') return suggest()
+  if (type === 'why') return explain()
   if (type === 'sort') { app.bySuit = !app.bySuit; save(); return render() }
   human(type === 'send' || type === 'discard' ? { type, card: selected } : { type })
 })
@@ -510,12 +636,15 @@ $('menu').addEventListener('close', () => {
 $('end').addEventListener('close', () => {
   const v = $('end').returnValue
   $('end').returnValue = ''
-  if (v === 'next') deal(app.s.result.winner) // người thắng đi trước ván sau
+  if (v === 'next' && app.drill) startDrill(app.drill) // bài úp chia lại
+  else if (v === 'book') openBook()
+  else if (v === 'next') deal(app.s.result.winner) // người thắng đi trước ván sau
   else if (v === 'undo') stepBack()
   else if (v === 'menu') showMenu()
 })
 
 paint()
+leaveDrill() // tải lại trang giữa lúc chơi thử
 showHome()
 
 navigator.serviceWorker?.register('sw.js').catch(() => { /* mở qua http: chơi được nhưng không cài được */ })

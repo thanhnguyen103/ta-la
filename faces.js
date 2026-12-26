@@ -1,9 +1,11 @@
 // Chân dung ba người chơi máy, vẽ bằng SVG trong khung 100x100. Ghế 1: Cô Hoa, 2: Bác Tư, 3: Anh Dũng.
+// Số 4 là Thần bài (tóc vuốt ngược, áo vest, nơ đen), chỉ hiện lúc chờ giải thích.
 const INK = '#2b1a14'
 const LOOK = {
   1: { bg: '#ffb3c7', skin: '#ffe3d0', shirt: '#e2557f', iris: '#8a3b5e', brow: '#5a2b2b', eyeY: 58, mouthY: 77 },
   2: { bg: '#a9d8c6', skin: '#f3cba6', shirt: '#7a4e2d', iris: '#4d3a2a', brow: '#8d8d92', eyeY: 56, mouthY: 79 },
   3: { bg: '#ffd27a', skin: '#f8cfa8', shirt: '#2f7d4f', iris: '#1f5fa8', brow: '#1d2c4d', eyeY: 58, mouthY: 77 },
+  4: { bg: '#e9b949', skin: '#f6cda4', shirt: '#1c1c26', iris: '#3a2418', brow: '#17131a', eyeY: 57, mouthY: 76 },
 }
 
 // Biểu cảm ứng với từng sự kiện trong talk.js
@@ -62,6 +64,7 @@ const BACK = {
   1: shape('M13 52 Q9 7 50 7 Q91 7 87 52 Q87 78 94 100 H6 Q13 78 13 52Z', '#4a2338'),
   2: '',
   3: '',
+  4: '',
 }
 const FRONT = {
   1: shape('M20 57 Q15 15 50 14 Q85 15 80 57 Q79 43 71 34 Q67 45 60 34 Q55 46 46 34 Q41 46 32 35 Q22 43 20 57Z', '#5d2c46')
@@ -73,6 +76,8 @@ const FRONT = {
   3: shape('M19 55 L8 42 L18 37 L8 22 L25 24 L25 8 L41 16 L51 1 L59 15 L76 6 L76 22 L93 22 L83 36 L92 44 L81 55 Q79 44 72 37 L63 44 L56 36 L46 45 L39 36 L30 43 Q22 45 19 55Z', '#26396b')
     + line('M34 17 L38 25 M53 10 L54 20 M70 15 L67 24', 2.2, '#5f7fd0')
     + shape('M20 42 Q50 29 80 42 L80 49 Q50 36 20 49Z', '#d9342b') + shape('M80 42 L95 36 L91 45 L97 53 L80 49Z', '#d9342b'),
+  4: shape('M20 56 Q10 34 22 19 Q34 3 58 6 Q86 9 84 36 Q84 47 80 56 Q79 44 74 37 Q70 29 60 28 Q48 30 38 27 Q29 31 26 40 Q22 46 20 56Z', '#1d1a24')
+    + line('M36 23 Q46 11 66 13 M46 24 Q56 17 74 22 M27 31 Q28 20 38 14', 2.2, '#77728c'),
 }
 // Râu, kính vẽ trên mắt
 const OVER = {
@@ -80,6 +85,8 @@ const OVER = {
   2: y => `<g fill="none" stroke="${INK}" stroke-width="2"><circle cx="37" cy="${y}" r="12"/><circle cx="63" cy="${y}" r="12"/><path d="M49 ${y - 1} q1 -2 2 0 M25 ${y - 2} L20 ${y - 4} M75 ${y - 2} L80 ${y - 4}"/></g>`
     + shape('M50 71 Q42 66 32 74 Q41 77 50 74 Q59 77 68 74 Q58 66 50 71Z', '#d8d8dd', 1.6),
   3: () => line('M66 70 l7 4 M68 75 l5 -5', 1.8, '#c07a50'),
+  4: () => line('M50 64 q3 4 -1 5', 1.8, '#b98a62')
+    + shape('M34 88 L50 100 L66 88 L70 101 H30Z', '#fff', 1.6) + shape('M50 95 L38 89 V101Z M50 95 L62 89 V101Z', '#111', 1.4) + '<circle cx="50" cy="95" r="2.6" fill="#111"/>',
 }
 
 export function face(seat, mood = 'calm') {
@@ -90,10 +97,14 @@ export function face(seat, mood = 'calm') {
     <circle cx="21" cy="60" r="6" fill="${skin}" stroke="${INK}" stroke-width="2"/><circle cx="79" cy="60" r="6" fill="${skin}" stroke="${INK}" stroke-width="2"/>
     ${shape('M22 48 Q21 74 38 85 Q50 93 62 85 Q79 74 78 48 Q76 20 50 20 Q24 20 22 48Z', skin)}
     ${seat === 2 ? shape('M43 88 Q50 104 57 88 Q50 92 43 88Z', '#d8d8dd', 1.6) : ''}
-    ${mood === 'shock' ? '' : BLUSH(y)}${EYES[mood](37, y, iris)}${EYES[mood](63, y, iris)}
+    ${mood === 'shock' || seat === 4 ? '' : BLUSH(y)}${EYES[mood](37, y, iris)}${EYES[mood](63, y, iris)}
     ${MOUTHS[mood](mouthY)}${OVER[seat](y)}${FRONT[seat]}
     ${line(`M29 ${by + outer} L44 ${by + inner} M71 ${by + outer} L56 ${by + inner}`, seat === 1 ? 2.4 : 4, brow)}
     ${EXTRAS[mood]?.(y) ?? ''}</svg>`
 }
+
+// Bàn tay cầm bài đeo nhẫn ngọc của Thần bài
+export const hand = `<svg class="fist" viewBox="0 0 60 44" aria-hidden="true">${shape('M14 44 V30 H46 V44Z', '#fff')}${shape('M12 34 Q6 20 14 12 Q18 6 25 9 Q30 4 36 9 Q43 7 46 14 Q54 20 48 34 Q30 40 12 34Z', '#f6cda4')}
+  ${line('M25 10 Q23 16 25 21 M36 10 Q34 16 36 21 M14 24 Q28 20 40 27', 1.8)}<ellipse cx="30.5" cy="17" rx="6" ry="4.6" fill="#1fa56b" stroke="${INK}" stroke-width="1.6"/><circle cx="28.6" cy="15.6" r="1.4" fill="#d9ffe9"/></svg>`
 
 export const tint = seat => LOOK[seat].bg

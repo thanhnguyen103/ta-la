@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { best, newGame, act, canEat, canSend, canDiscard, eat, lay, discard, points } from './game.js'
-import { decide, grade, rate, view, isolated } from './ai.js'
+import { compare, decide, grade, guess, prospects, rate, view, isolated } from './ai.js'
 import { line, reactions } from './talk.js'
-import { MOOD, face } from './faces.js'
+import { MOOD, face, hand } from './faces.js'
+import { TIPS, move, setup } from './book.js'
 import { SOUNDS, soundsFor } from './sound.js'
 
 // '7r' -> lá bài; chất: b bích, c chuồn, r rô, h cơ
@@ -135,7 +136,63 @@ test('chấm nước: phá phỏm có sẵn là nước dở', () => {
   assert.equal(grade(r, r.arms[r.pick].action).mark, 'good')
 })
 
+test('đoán bài khuất: nọc và bài đối thủ giống ván thật', () => {
+  let real = 0, guessed = 0, n = 0
+  for (let g = 0; g < 1500; g++) {
+    const s = newGame(g % 4)
+    while (s.phase !== 'end') {
+      const v = view(s, s.turn)
+      if (s.phase === 'play' && s.stock.length === 4) {
+        const w = guess(v)
+        if (w) { real += points(s.stock) / 4; guessed += points(w.stock) / 4; n++ }
+      }
+      act(s, decide(v, 2))
+    }
+  }
+  assert.ok(Math.abs(real - guessed) / n < 0.8, `nọc thật ${real / n}, nọc đoán ${guessed / n}`)
+})
+
+test('giải thích: đếm đúng cửa chờ, điểm từng nguồn cộng lại bằng tổng', () => {
+  const s = deal('3r 4c 5r 6b 7b 8c 10b 10h Kb', null, null, null)
+  s.hands[0].push(...C('Kh'))
+  for (const h of [1, 2, 3]) s.hands[h] = s.hands[h].filter(c => c !== C('Kh')[0])
+  s.stock = s.stock.filter(c => c !== C('Kh')[0])
+  s.phase = 'play'
+  s.pub[C('2r')[0]] = s.pub[C('Qh')[0]] = 1
+  const needs = c => prospects(s, C(c)[0]).waits.map(w => w.need).sort((a, b) => a - b)
+  assert.deepEqual(needs('Kh'), C('Kc Kr'))
+  assert.deepEqual(needs('3r'), C('4r'))
+  assert.equal(prospects(s, C('Kh')[0]).feeds, 1) // chỉ còn cặp K chuồn, K rô
+  for (let g = 0; g < 20; g++) { // mọi giai đoạn của ván, cả ăn lẫn đánh
+    const t = newGame(g % 4)
+    while (t.phase !== 'end') {
+      const v = view(t, t.turn)
+      const pair = t.phase === 'draw' && canEat(t) ? [{ type: 'eat' }, { type: 'draw' }]
+        : t.phase === 'play' ? t.hands[t.turn].filter(c => canDiscard(t, c)).slice(0, 2).map(card => ({ type: 'discard', card })) : []
+      if (pair.length === 2) {
+        const r = compare(v, pair, { playouts: 40 })
+        for (const x of r.sides) assert.ok(Math.abs(x.ate + x.fed + x.full + x.rank - x.total) < 1e-9)
+        assert.ok(Math.abs(r.sides[0].total - r.sides[1].total - r.gap) < 1e-9)
+      }
+      act(t, decide(v, 2))
+    }
+  }
+})
+
+for (const tip of TIPS) test(`cẩm nang "${tip.title}": nước khuyên đúng là hơn`, () => {
+  const s = setup(tip), good = move(tip.good), bad = move(tip.bad)
+  assert.equal(s.turn, 0)
+  const all = [...s.hands, s.stock, s.discards, s.table].flat(3)
+  assert.equal(new Set(s.last ? [...all, s.last.card] : all).size, 52)
+  if (good.type === 'send') return assert.ok(canSend(s, good.card))
+  if (good.type === 'draw') assert.ok(canEat(s))
+  else assert.ok(canDiscard(s, good.card) && canDiscard(s, bad.card))
+  const { gap, err } = compare(view(s, 0), [good, bad], { playouts: 24000 })
+  assert.ok(gap > 2 * err, `${gap} ± ${err}`)
+})
+
 test('lời thoại, âm thanh: sự kiện nào cũng có, không nói hộ người chơi', () => {
+  assert.doesNotMatch(face(4, 'smug') + hand, /undefined|NaN/)
   for (let g = 0; g < 400; g++) {
     const s = newGame(g % 4)
     while (s.phase !== 'end') {
