@@ -1,1 +1,9 @@
-{ "name": "ta-la", "private": true, "type": "module", "scripts": { "test": "node --test" } }
+{
+  "name": "ta-la",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "bump": "perl -pi -e 's/(tala-|Phiên bản )(\\d+)/$1.($2+1)/e' sw.js index.html"
+  }
+}

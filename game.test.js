@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { best, newGame, act, canEat, canSend, canDiscard, eat, lay, discard, points } from './game.js'
 import { compare, decide, grade, guess, prospects, rate, view, isolated } from './ai.js'
 import { line, reactions } from './talk.js'
@@ -242,4 +243,11 @@ test('mức Vừa thắng mức Dễ', () => {
     sum += s.money[g % 4]
   }
   assert.ok(sum / 1500 > 1)
+})
+
+test('số phiên bản ở sảnh khớp với sw.js', () => {
+  const read = (file, re) => readFileSync(new URL(file, import.meta.url), 'utf8').match(re)?.[1]
+  const shown = read('index.html', /Phiên bản (\d+)/)
+  assert.ok(shown)
+  assert.equal(shown, read('sw.js', /'tala-(\d+)'/))
 })
